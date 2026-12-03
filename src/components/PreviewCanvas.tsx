@@ -15,6 +15,8 @@ interface PreviewCanvasProps {
   onSelectActiveArrow?: (index: number) => void;
   onRemoveArrow?: (index: number) => void;
   onDuplicateArrow?: (index: number) => void;
+  selectedObjectType?: 'zone' | 'arrow' | null;
+  onDeselectObject?: () => void;
   previewRef: React.RefObject<HTMLDivElement | null>;
   isExporting?: boolean;
   onDimensionsChange?: (dims: { width: number; height: number }) => void;
@@ -87,6 +89,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onSelectActiveArrow,
   onRemoveArrow,
   onDuplicateArrow,
+  selectedObjectType = null,
+  onDeselectObject,
   previewRef,
   isExporting = false,
   onDimensionsChange,
@@ -138,6 +142,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     mouseY: number;
     startArrow: ArrowAnnotation;
   } | null>(null);
+
+  // Adobe Illustrator-style hover tracking
+  const [hoveredObj, setHoveredObj] = useState<
+    { kind: 'zone'; index: number } | { kind: 'arrow'; index: number } | null
+  >(null);
+
+  useEffect(() => {
+    if (isExporting || isSpacePressed || isHandToolActive) {
+      setHoveredObj(null);
+    }
+  }, [isExporting, isSpacePressed, isHandToolActive]);
 
   // Normalize focuses array
   const allFocuses: FocusRect[] =
@@ -565,11 +580,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         activeArrowIndex < curArrows.length &&
         curArrows[activeArrowIndex]?.enabled;
 
-      // Déterminer la cible : si l'élément focusé dans le DOM est une flèche, ou si la flèche est sélectionnée
-      const activeElem = document.activeElement as HTMLElement | null;
-      const isFocusedOnArrow = activeElem?.id?.startsWith('interactive-arrow-');
-
-      if (isFocusedOnArrow && hasActiveArrow && onUpdateArrow) {
+      // Déterminer la cible : uniquement si l'objet est explicitement sélectionné
+      if (selectedObjectType === 'arrow' && hasActiveArrow && onUpdateArrow) {
         e.preventDefault();
         const currentArrow = curArrows[activeArrowIndex];
         const newX = Math.round((currentArrow.x + deltaX) * 1000) / 1000;
@@ -584,8 +596,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         return;
       }
 
-      // Par défaut ou si une zone de focus/flou est active
-      if (activeFocus && activeFocus.enabled) {
+      if (selectedObjectType === 'zone' && activeFocus && activeFocus.enabled) {
         e.preventDefault();
         onUpdateFocus(
           {
@@ -593,22 +604,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             y: Math.round((activeFocus.y + deltaY) * 1000) / 1000,
           },
           activeFocusIndex
-        );
-        return;
-      }
-
-      // Repli vers la flèche active si aucune zone n'est active
-      if (hasActiveArrow && onUpdateArrow) {
-        e.preventDefault();
-        const currentArrow = curArrows[activeArrowIndex];
-        const newX = Math.round((currentArrow.x + deltaX) * 1000) / 1000;
-        const newY = Math.round((currentArrow.y + deltaY) * 1000) / 1000;
-        onUpdateArrow(
-          {
-            x: Math.max(0, Math.min(100, newX)),
-            y: Math.max(0, Math.min(100, newY)),
-          },
-          activeArrowIndex
         );
       }
     };
@@ -620,6 +615,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     activeFocusIndex,
     arrows,
     activeArrowIndex,
+    selectedObjectType,
     curScreenW,
     curScreenH,
     isExporting,
@@ -668,6 +664,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         {/* Outer constraint wrapper with transparency checkerboard preview */}
         <div
           id="preview-constraint-wrapper"
+          onPointerDown={(e) => {
+            if (isExporting || isSpacePressed || isHandToolActive) return;
+            const targetEl = e.target as HTMLElement;
+            if (targetEl.closest('[id^="interactive-focus-box-"], [id^="interactive-arrow-"], [id^="guide-line-"]')) {
+              return;
+            }
+            onDeselectObject?.();
+          }}
           className={`relative flex justify-center items-center select-none rounded-xl shrink-0 ${
             settings.bgType === 'transparent' ? 'bg-checkerboard shadow-inner' : ''
           }`}
@@ -825,7 +829,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 )}
 
                 {/* Layer 2: Vector Dimming Overlay with Cutout Shapes (Evenodd rule, crisp at all zoom levels) */}
-                {settings.screenshotOpacity < 1.0 && (
+                {hasAnyFocusCutout && settings.screenshotOpacity < 1.0 && (
                   <svg
                     id="focus-dimming-svg"
                     className="absolute inset-0 w-full h-full pointer-events-none z-10"
@@ -949,7 +953,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               </svg>
 
               {/* Visual Magnetic Guidelines (Shown when centered or snapped for active focus) */}
-              {!isExporting && showHandles && activeFocus.enabled && activeFocus.showHandles !== false && (
+              {!isExporting && showHandles && selectedObjectType === 'zone' && activeFocus.enabled && activeFocus.showHandles !== false && (
                 <>
                   {/* Horizontal Center Guide (Vertical axis line at X = 50%) */}
                   {isHorizontallyCentered && (
@@ -973,22 +977,50 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               {allFocuses.map((f, idx) => {
                 if (!f.enabled) return null;
                 const isActive = idx === activeFocusIndex;
+                const isSelectedZone = isActive && selectedObjectType === 'zone';
+                const isBlur = f.mode === 'blur';
                 const showHandlesForZone = showHandles && f.showHandles !== false;
+                const canInteract = !isExporting && !isSpacePressed && !isHandToolActive;
+                const disableHoverForShape =
+                  !f.shape || f.shape === 'pill' || f.shape === 'circle';
+                const isZoneHovered =
+                  !disableHoverForShape &&
+                  canInteract &&
+                  hoveredObj?.kind === 'zone' &&
+                  hoveredObj.index === idx;
+                const isZoneDragged = isActive && isDragging;
+                const showHoverFeedback =
+                  !disableHoverForShape && (isZoneHovered || (isZoneDragged && canInteract));
+                const hoverColor = isBlur ? '#0284c7' : '#2563eb';
+                const hoverBg = isBlur ? 'rgba(2, 132, 199, 0.10)' : 'rgba(37, 99, 235, 0.08)';
+                const zoneWPx = Math.round(((f.width / 100) * curScreenW) / effectiveZoom);
+                const zoneHPx = Math.round(((f.height / 100) * curScreenH) / effectiveZoom);
+                const showTagBelow = f.y < 10;
 
                 return (
                   <div
                     key={`interactive-box-${f.id || idx}`}
                     id={`interactive-focus-box-${idx}`}
-                    className={`absolute z-20 group touch-none select-none box-border ${
+                    onPointerEnter={() => {
+                      if (canInteract && !disableHoverForShape) {
+                        setHoveredObj({ kind: 'zone', index: idx });
+                      }
+                    }}
+                    onPointerLeave={() => {
+                      if (!disableHoverForShape) {
+                        setHoveredObj((prev) =>
+                          prev?.kind === 'zone' && prev.index === idx ? null : prev
+                        );
+                      }
+                    }}
+                    className={`absolute group touch-none select-none box-border transition-[box-shadow,background-color] duration-75 ${
+                      isZoneHovered || isSelectedZone ? 'z-25' : 'z-20'
+                    } ${
                       isSpacePressed || isHandToolActive
                         ? 'pointer-events-none'
-                        : isActive && isDragging
+                        : isZoneDragged
                         ? 'cursor-grabbing'
                         : 'cursor-grab'
-                    } ${
-                      !isActive && !isExporting && showHandlesForZone && f.mode !== 'blur'
-                        ? 'hover:ring-1 hover:ring-blue-400/60'
-                        : ''
                     }`}
                     style={{
                       left: `${f.x}%`,
@@ -1003,26 +1035,29 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                           : f.shape === 'rectangle'
                           ? '0px'
                           : `${f.radius * effectiveZoom}px`,
+                      backgroundColor: showHoverFeedback ? hoverBg : 'transparent',
                       border:
                         !f.showBorder && !isExporting
                           ? !showHandlesForZone
                             ? 'none'
-                            : isActive
-                            ? f.mode === 'blur'
+                            : isSelectedZone
+                            ? isBlur
                               ? '1.5px dashed rgba(2, 132, 199, 0.8)'
                               : '1px dashed rgba(204, 0, 0, 0.6)'
-                            : f.mode === 'blur'
+                            : isBlur
                             ? 'none'
                             : '1px dashed rgba(100, 116, 139, 0.4)'
                           : 'none',
-                      boxShadow: 'none',
+                      boxShadow: showHoverFeedback
+                        ? `0 0 0 1.5px ${hoverColor}, 0 0 0 3px rgba(255, 255, 255, 0.85)`
+                        : 'none',
                     }}
                     tabIndex={0}
                     role="region"
-                    aria-label={`Zone ${f.mode === 'blur' ? 'de flou' : 'de focus'} ${f.name || idx + 1}`}
+                    aria-label={`Zone ${isBlur ? 'de flou' : 'de focus'} ${f.name || idx + 1}`}
                     onKeyDown={(e) => {
                       if (
-                        isActive &&
+                        isSelectedZone &&
                         ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)
                       ) {
                         e.preventDefault();
@@ -1050,8 +1085,52 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     }}
                     onPointerDown={(e) => handlePointerDown(e, 'move', idx)}
                   >
+                    {/* Illustrator-style Smart Object Hover Tag */}
+                    {showHoverFeedback && (
+                      <div
+                        className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none px-2 py-0.5 rounded-md shadow-md border border-white/40 text-[10px] font-semibold text-white whitespace-nowrap flex items-center gap-1.5 ${
+                          showTagBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+                        } ${isBlur ? 'bg-sky-600' : 'bg-blue-600'}`}
+                      >
+                        <span>{isBlur ? '💧' : '🎯'}</span>
+                        <span>{f.name || `Zone ${idx + 1}`}</span>
+                        <span className="font-mono text-[9px] opacity-85">
+                          {zoneWPx}×{zoneHPx}px
+                        </span>
+                        <span className="px-1 py-0.2 rounded bg-white/20 text-[8.5px] uppercase tracking-wide">
+                          {isSelectedZone ? 'Actif' : 'Cliquer'}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Illustrator-style Corner Anchor Previews on Hover (when active handles aren't already shown) */}
+                    {isZoneHovered && (!isSelectedZone || !showHandlesForZone) && (
+                      <div className="absolute inset-0 pointer-events-none">
+                        <span
+                          className={`absolute -top-0.5 -left-0.5 w-1.5 h-1.5 bg-white border ${
+                            isBlur ? 'border-sky-600' : 'border-blue-600'
+                          }`}
+                        />
+                        <span
+                          className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 bg-white border ${
+                            isBlur ? 'border-sky-600' : 'border-blue-600'
+                          }`}
+                        />
+                        <span
+                          className={`absolute -bottom-0.5 -left-0.5 w-1.5 h-1.5 bg-white border ${
+                            isBlur ? 'border-sky-600' : 'border-blue-600'
+                          }`}
+                        />
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 bg-white border ${
+                            isBlur ? 'border-sky-600' : 'border-blue-600'
+                          }`}
+                        />
+                      </div>
+                    )}
+
                     {/* Subtle Inner Crosshair on active focus zone (only when handles are enabled) */}
-                    {!isExporting && isActive && showHandlesForZone && (
+                    {!isExporting && isSelectedZone && showHandlesForZone && (
                       <div className="absolute inset-0 pointer-events-none overflow-hidden rounded-[inherit]">
                         <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-0 border-t border-dashed border-slate-500/40 opacity-70" />
                         <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0 border-l border-dashed border-slate-500/40 opacity-70" />
@@ -1059,8 +1138,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                       </div>
                     )}
 
-                    {/* Resize Handles (Only for active focus when handles enabled) */}
-                    {!isExporting && isActive && showHandlesForZone && (
+                    {/* Resize Handles (Only for selected zone when handles enabled) */}
+                    {!isExporting && isSelectedZone && showHandlesForZone && (
                       <>
                         {/* Corners */}
                         <div
@@ -1131,6 +1210,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     const cx = (arrow.x / 100) * curScreenW;
                     const cy = (arrow.y / 100) * curScreenH;
                     const pathD = getArrowSvgPath(arrow, effectiveZoom);
+                    const isArrowActive = idx === (activeArrowIndex ?? 0);
+                    const canInteract = !isExporting && !isSpacePressed && !isHandToolActive;
+                    const isArrowHovered =
+                      canInteract && hoveredObj?.kind === 'arrow' && hoveredObj.index === idx;
+                    const showArrowHoverOutline =
+                      isArrowHovered || (canInteract && isDraggingArrow && isArrowActive);
 
                     return (
                       <g
@@ -1138,6 +1223,26 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         transform={`translate(${cx}, ${cy}) rotate(${arrow.rotation ?? 180})`}
                         opacity={arrow.opacity ?? 1.0}
                       >
+                        {showArrowHoverOutline && (
+                          <>
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke="rgba(255, 255, 255, 0.9)"
+                              strokeWidth={4}
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                            />
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke="#2563eb"
+                              strokeWidth={2}
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                            />
+                          </>
+                        )}
                         <path d={pathD} fill={arrow.color || '#cc0000'} />
                       </g>
                     );
@@ -1151,8 +1256,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 arrows.map((arrow, idx) => {
                   if (!arrow.enabled) return null;
                   const isArrowActive = idx === (activeArrowIndex ?? 0);
+                  const isSelectedArrow = isArrowActive && selectedObjectType === 'arrow';
+                  const canInteract = !isSpacePressed && !isHandToolActive;
+                  const isArrowHovered =
+                    canInteract && hoveredObj?.kind === 'arrow' && hoveredObj.index === idx;
+                  const showArrowSelectionBox = isSelectedArrow && showHandles;
+                  const showArrowBox =
+                    isArrowHovered || (isDraggingArrow && isArrowActive) || showArrowSelectionBox;
+                  const showArrowHoverTag = isArrowHovered || (isDraggingArrow && isArrowActive);
                   const L = (arrow.size || 40) * effectiveZoom;
                   const boxSize = Math.max(L, (arrow.headWidth || 16) * effectiveZoom) + 16 * effectiveZoom;
+                  const showTagBelow = arrow.y < 14;
 
                   return (
                     <div
@@ -1161,10 +1275,18 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                       tabIndex={0}
                       role="button"
                       aria-label={`Flèche ${arrow.name || idx + 1}`}
+                      onPointerEnter={() => {
+                        if (canInteract) setHoveredObj({ kind: 'arrow', index: idx });
+                      }}
+                      onPointerLeave={() => {
+                        setHoveredObj((prev) =>
+                          prev?.kind === 'arrow' && prev.index === idx ? null : prev
+                        );
+                      }}
                       onPointerDown={(e) => handleArrowPointerDown(e, idx)}
                       onKeyDown={(e) => {
                         if (
-                          isArrowActive &&
+                          isSelectedArrow &&
                           ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)
                         ) {
                           e.preventDefault();
@@ -1190,12 +1312,18 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                           );
                         }
                       }}
-                      className={`absolute z-30 touch-none select-none ${
+                      className={`absolute z-30 touch-none select-none transition-[border-color,background-color] duration-75 ${
                         isSpacePressed || isHandToolActive
                           ? 'pointer-events-none'
                           : isDraggingArrow && isArrowActive
                           ? 'cursor-grabbing'
                           : 'cursor-grab'
+                      } ${
+                        showArrowBox
+                          ? isSelectedArrow
+                            ? 'border-[1.5px] border-blue-600 bg-blue-500/[0.06] rounded-[3px]'
+                            : 'border-[1.5px] border-blue-600/80 bg-blue-500/[0.05] rounded-[3px]'
+                          : 'border border-transparent'
                       }`}
                       style={{
                         left: `${arrow.x}%`,
@@ -1204,7 +1332,35 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         height: `${boxSize}px`,
                         transform: 'translate(-50%, -50%)',
                       }}
-                    />
+                    >
+                      {showArrowBox && (
+                        <>
+                          {/* Illustrator-style Bounding Box Corner Anchors */}
+                          <span className="pointer-events-none absolute -top-0.5 -left-0.5 w-1.5 h-1.5 bg-white border border-blue-600" />
+                          <span className="pointer-events-none absolute -top-0.5 -right-0.5 w-1.5 h-1.5 bg-white border border-blue-600" />
+                          <span className="pointer-events-none absolute -bottom-0.5 -left-0.5 w-1.5 h-1.5 bg-white border border-blue-600" />
+                          <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 bg-white border border-blue-600" />
+
+                          {/* Floating Smart Object Tag on Hover / Drag */}
+                          {showArrowHoverTag && (
+                            <div
+                              className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none px-2 py-0.5 rounded-md shadow-md border border-white/40 bg-blue-600 text-[10px] font-semibold text-white whitespace-nowrap flex items-center gap-1.5 ${
+                                showTagBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+                              }`}
+                            >
+                              <span>↗</span>
+                              <span>{arrow.name || `Flèche ${idx + 1}`}</span>
+                              <span className="font-mono text-[9px] opacity-85">
+                                {arrow.size || 40}×{arrow.headWidth || 16}px
+                              </span>
+                              <span className="px-1 py-0.2 rounded bg-white/20 text-[8.5px] uppercase tracking-wide">
+                                {isSelectedArrow ? 'Actif' : 'Cliquer'}
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
                   );
                 })}
             </div>

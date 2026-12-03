@@ -1001,7 +1001,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                         <Copy className="w-3 h-3" />
                       </button>
                     )}
-                    {allFocuses.length > 1 && onRemoveFocusZone && (
+                    {(allFocuses.length > 1 || focus.enabled) && onRemoveFocusZone && (
                       <button
                         type="button"
                         id="btn-del-zone"

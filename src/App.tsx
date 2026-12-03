@@ -39,13 +39,13 @@ const INITIAL_FOCUS_1: FocusRect = {
   id: 'focus-1',
   name: 'Zone 1',
   enabled: true,
-  shape: 'rounded',
-  x: -2.5,
-  y: 35.8,
-  width: 104.9,
-  height: 6.4,
+  shape: 'pill',
+  x: -2.6,
+  y: 35,
+  width: 105.2,
+  height: 9.0,
   margin: 0,
-  radius: 12,
+  radius: 999,
   showBorder: true,
   borderColor: '#cc0000',
   borderWidth: 2,
@@ -222,6 +222,10 @@ export default function App() {
     }));
   }, []);
 
+  const [selectedObject, setSelectedObject] = useState<
+    { kind: 'zone' | 'arrow'; index: number } | null
+  >(null);
+
   const handleToggleSection = useCallback((sectionKey: ControlSectionKey) => {
     setOpenSections((prev) => ({
       ...prev,
@@ -229,14 +233,156 @@ export default function App() {
     }));
   }, []);
 
+  const [workspaceMode, setWorkspaceMode] = useState<'standard' | 'wide' | 'stacked'>(() => {
+    try {
+      const saved = localStorage.getItem('focusframe_workspace_mode_v1');
+      if (saved === 'standard' || saved === 'wide' || saved === 'stacked') return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'standard';
+  });
+  const [previewWidthPx, setPreviewWidthPx] = useState<number | null>(() => {
+    try {
+      const saved = localStorage.getItem('focusframe_preview_width_v1');
+      if (saved) {
+        const n = Number(saved);
+        if (Number.isFinite(n) && n >= 340) return n;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  });
+  const [controlsWidthPx, setControlsWidthPx] = useState<number | null>(() => {
+    try {
+      const saved = localStorage.getItem('focusframe_controls_width_v1');
+      if (saved) {
+        const n = Number(saved);
+        if (Number.isFinite(n) && n >= 320) return n;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  });
+  const [resizingHandle, setResizingHandle] = useState<
+    'preview-left' | 'preview-right' | 'controls-left' | 'controls-right' | 'split' | null
+  >(null);
+
   const previewFrameRef = useRef<HTMLDivElement>(null);
   const stageContainerRef = useRef<HTMLDivElement>(null);
+  const previewSectionRef = useRef<HTMLElement>(null);
+  const controlsSectionRef = useRef<HTMLElement>(null);
+  const panelResizeStartRef = useRef<{
+    mouseX: number;
+    startPreviewW: number;
+    startControlsW: number;
+  }>({ mouseX: 0, startPreviewW: 680, startControlsW: 480 });
   const panStartRef = useRef<{ mouseX: number; mouseY: number; startPanX: number; startPanY: number }>({
     mouseX: 0,
     mouseY: 0,
     startPanX: 0,
     startPanY: 0,
   });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('focusframe_workspace_mode_v1', workspaceMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [workspaceMode]);
+
+  useEffect(() => {
+    try {
+      if (previewWidthPx === null) {
+        localStorage.removeItem('focusframe_preview_width_v1');
+      } else {
+        localStorage.setItem('focusframe_preview_width_v1', String(previewWidthPx));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [previewWidthPx]);
+
+  useEffect(() => {
+    try {
+      if (controlsWidthPx === null) {
+        localStorage.removeItem('focusframe_controls_width_v1');
+      } else {
+        localStorage.setItem('focusframe_controls_width_v1', String(controlsWidthPx));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [controlsWidthPx]);
+
+  const startPanelResize = (
+    e: React.PointerEvent,
+    handle: 'preview-left' | 'preview-right' | 'controls-left' | 'controls-right' | 'split'
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const currentPreviewW = previewSectionRef.current?.getBoundingClientRect().width || 680;
+    const currentControlsW = controlsSectionRef.current?.getBoundingClientRect().width || 480;
+    panelResizeStartRef.current = {
+      mouseX: e.clientX,
+      startPreviewW: Math.round(currentPreviewW),
+      startControlsW: Math.round(currentControlsW),
+    };
+    setResizingHandle(handle);
+  };
+
+  useEffect(() => {
+    if (!resizingHandle) return;
+    document.body.style.cursor = resizingHandle === 'split' ? 'col-resize' : 'ew-resize';
+    document.body.style.userSelect = 'none';
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const deltaX = e.clientX - panelResizeStartRef.current.mouseX;
+      const { startPreviewW, startControlsW } = panelResizeStartRef.current;
+
+      if (resizingHandle === 'preview-right') {
+        const nextW = Math.max(360, Math.min(2200, Math.round(startPreviewW + deltaX)));
+        setPreviewWidthPx(nextW);
+      } else if (resizingHandle === 'preview-left') {
+        const nextW = Math.max(360, Math.min(2200, Math.round(startPreviewW - deltaX)));
+        setPreviewWidthPx(nextW);
+      } else if (resizingHandle === 'controls-right') {
+        const nextW = Math.max(320, Math.min(2000, Math.round(startControlsW + deltaX)));
+        setControlsWidthPx(nextW);
+      } else if (resizingHandle === 'controls-left') {
+        const nextW = Math.max(320, Math.min(2000, Math.round(startControlsW - deltaX)));
+        setControlsWidthPx(nextW);
+      } else if (resizingHandle === 'split') {
+        const totalW = startPreviewW + startControlsW;
+        const nextPreviewW = Math.max(360, Math.min(totalW - 320, Math.round(startPreviewW + deltaX)));
+        const nextControlsW = Math.max(320, totalW - nextPreviewW);
+        setPreviewWidthPx(nextPreviewW);
+        setControlsWidthPx(nextControlsW);
+      }
+    };
+
+    const handlePointerUp = () => {
+      setResizingHandle(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [resizingHandle]);
+
+  const handleResetPanelWidths = () => {
+    setPreviewWidthPx(null);
+    setControlsWidthPx(null);
+    showToast('Largeurs des panneaux réinitialisées', 'info');
+  };
 
   const showToast = (text: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToastMessage({ text, type });
@@ -319,9 +465,13 @@ export default function App() {
         e.preventDefault();
         handleToggleHandTool();
       }
-      if (e.key === 'Escape' && isHandToolActive) {
-        setIsHandToolActive(false);
-        showToast('Outil Sélection réactivé', 'info');
+      if (e.key === 'Escape') {
+        if (isHandToolActive) {
+          setIsHandToolActive(false);
+          showToast('Outil Sélection réactivé', 'info');
+        } else if (selectedObject !== null) {
+          setSelectedObject(null);
+        }
       }
     };
 
@@ -337,16 +487,21 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [isHandToolActive]);
+  }, [isHandToolActive, selectedObject]);
 
   // Stage pointer dragging for panning canvas (Photoshop style)
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const targetEl = e.target as HTMLElement;
+    if (!targetEl.closest('[id^="interactive-focus-box-"], [id^="interactive-arrow-"]')) {
+      setSelectedObject(null);
+    }
+
     // Only pan if middle click (button 1), spacebar held, hand tool active, or clicking stage background
     const isBackground =
       e.target === stageContainerRef.current ||
-      (e.target as HTMLElement).id === 'canvas-pan-surface' ||
-      (e.target as HTMLElement).classList.contains('bg-canvas-dots') ||
-      (e.target as HTMLElement).closest('#canvas-pan-surface') !== null;
+      targetEl.id === 'canvas-pan-surface' ||
+      targetEl.classList.contains('bg-canvas-dots') ||
+      targetEl.closest('#canvas-pan-surface') !== null;
 
     if (isSpacePressed || isHandToolActive || e.button === 1 || (isBackground && (zoom > 1.0 || pan.x !== 0 || pan.y !== 0))) {
       e.preventDefault();
@@ -416,6 +571,15 @@ export default function App() {
   };
 
   const handleUpdateFocus = (newFocus: Partial<FocusRect>, targetIndex?: number) => {
+    const curList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+    const resolvedIdx = Math.max(0, Math.min(curList.length - 1, targetIndex !== undefined ? targetIndex : settings.activeFocusIndex ?? 0));
+    if (newFocus.enabled === false) {
+      if (selectedObject?.kind === 'zone' && selectedObject.index === resolvedIdx) {
+        setSelectedObject(null);
+      }
+    } else {
+      setSelectedObject({ kind: 'zone', index: resolvedIdx });
+    }
     setSettings((prev) => {
       const idx = targetIndex !== undefined ? targetIndex : prev.activeFocusIndex ?? 0;
       const curFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
@@ -431,6 +595,13 @@ export default function App() {
   };
 
   const handleSelectActiveFocus = (index: number) => {
+    const curList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+    const resolvedIdx = Math.max(0, Math.min(curList.length - 1, index));
+    if (curList[resolvedIdx]?.enabled) {
+      setSelectedObject({ kind: 'zone', index: resolvedIdx });
+    } else {
+      setSelectedObject(null);
+    }
     setSettings((prev) => {
       const curFocuses = prev.focuses && prev.focuses.length > 0 ? prev.focuses : [prev.focus];
       const safeIdx = Math.max(0, Math.min(curFocuses.length - 1, index));
@@ -444,27 +615,31 @@ export default function App() {
   };
 
   const handleAddFocusZone = () => {
+    const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+    const nextIdx = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
+    setSelectedObject({ kind: 'zone', index: nextIdx });
     setSettings((prev) => {
-      const curFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
+      const rawFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
+      const curFocuses = rawFocuses.length === 1 && !rawFocuses[0].enabled ? [] : rawFocuses;
       const newZoneNumber = curFocuses.length + 1;
-      const screenW = screenDimensions.width || 204;
-      const screenH = screenDimensions.height || 490;
+      const screenW = screenDimensions.width || 194;
+      const screenH = screenDimensions.height || 466;
 
-      // Create a default 60px x 60px Circle zone offset vertically
-      const circleSizeWPct = (60 / screenW) * 100;
-      const circleSizeHPct = (60 / screenH) * 100;
-      const newXPct = ((screenW - 60) / 2 / screenW) * 100;
-      const offsetTop = Math.min(75, 20 + (curFocuses.length % 4) * 18);
+      // Create a default Pilule Horizontale 42px zone
+      const pillHeightPct = (42 / screenH) * 100;
+      const pillWidthPct = ((screenW + 10) / screenW) * 100;
+      const pillXPct = (-5 / screenW) * 100;
+      const offsetTop = Math.min(75, 20 + (curFocuses.length % 4) * 16);
 
       const newZone: FocusRect = {
         id: 'focus-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
         name: `Zone ${newZoneNumber}`,
         enabled: true,
-        shape: 'circle',
-        x: Math.round(newXPct * 10) / 10,
+        shape: 'pill',
+        x: Math.round(pillXPct * 10) / 10,
         y: Math.round(offsetTop * 10) / 10,
-        width: Math.round(circleSizeWPct * 10) / 10,
-        height: Math.round(circleSizeHPct * 10) / 10,
+        width: Math.round(pillWidthPct * 10) / 10,
+        height: Math.round(pillHeightPct * 10) / 10,
         margin: 0,
         radius: 999,
         showBorder: true,
@@ -488,8 +663,12 @@ export default function App() {
   };
 
   const handleAddBlurZone = () => {
+    const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+    const nextIdx = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
+    setSelectedObject({ kind: 'zone', index: nextIdx });
     setSettings((prev) => {
-      const curFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
+      const rawFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
+      const curFocuses = rawFocuses.length === 1 && !rawFocuses[0].enabled ? [] : rawFocuses;
       const newZoneNumber = curFocuses.length + 1;
       const screenW = screenDimensions.width || 204;
       const screenH = screenDimensions.height || 490;
@@ -537,11 +716,22 @@ export default function App() {
   };
 
   const handleRemoveFocusZone = (indexToRemove: number) => {
+    setSelectedObject((prev) => {
+      if (!prev || prev.kind !== 'zone') return prev;
+      if (prev.index === indexToRemove) return null;
+      if (prev.index > indexToRemove) return { kind: 'zone', index: prev.index - 1 };
+      return prev;
+    });
     setSettings((prev) => {
       const curFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
       if (curFocuses.length <= 1) {
-        showToast('Impossible de supprimer la seule zone.', 'info');
-        return prev;
+        const disabledZone: FocusRect = { ...curFocuses[0], enabled: false };
+        return {
+          ...prev,
+          focuses: [disabledZone],
+          activeFocusIndex: 0,
+          focus: disabledZone,
+        };
       }
       const updated = curFocuses.filter((_, i) => i !== indexToRemove);
       const nextActive = Math.max(0, Math.min(updated.length - 1, (prev.activeFocusIndex ?? 0) >= indexToRemove ? (prev.activeFocusIndex ?? 0) - 1 : (prev.activeFocusIndex ?? 0)));
@@ -553,10 +743,12 @@ export default function App() {
       };
     });
     openMenuSection('focus');
-    showToast('Zone de focus supprimée', 'info');
+    showToast('Zone supprimée', 'info');
   };
 
   const handleDuplicateFocusZone = (indexToDup: number) => {
+    const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+    setSelectedObject({ kind: 'zone', index: rawList.length });
     setSettings((prev) => {
       const curFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
       const source = curFocuses[indexToDup] || curFocuses[0];
@@ -581,6 +773,7 @@ export default function App() {
 
   // Arrow Annotations Handlers
   const handleAddArrow = (presetAngle?: number) => {
+    setSelectedObject({ kind: 'arrow', index: (settings.arrows || []).length });
     setSettings((prev) => {
       const curArrows = prev.arrows ? [...prev.arrows] : [];
       const newNum = curArrows.length + 1;
@@ -644,6 +837,17 @@ export default function App() {
   };
 
   const handleUpdateArrow = (updates: Partial<ArrowAnnotation>, targetIndex?: number) => {
+    const curList = settings.arrows || [];
+    if (curList.length > 0) {
+      const resolvedIdx = Math.max(0, Math.min(curList.length - 1, targetIndex !== undefined ? targetIndex : settings.activeArrowIndex ?? 0));
+      if (updates.enabled === false) {
+        if (selectedObject?.kind === 'arrow' && selectedObject.index === resolvedIdx) {
+          setSelectedObject(null);
+        }
+      } else {
+        setSelectedObject({ kind: 'arrow', index: resolvedIdx });
+      }
+    }
     setSettings((prev) => {
       const curArrows = prev.arrows ? [...prev.arrows] : [];
       if (curArrows.length === 0) return prev;
@@ -658,6 +862,13 @@ export default function App() {
   };
 
   const handleSelectActiveArrow = (index: number) => {
+    const curList = settings.arrows || [];
+    const resolvedIdx = Math.max(0, Math.min(Math.max(0, curList.length - 1), index));
+    if (curList[resolvedIdx]?.enabled) {
+      setSelectedObject({ kind: 'arrow', index: resolvedIdx });
+    } else {
+      setSelectedObject(null);
+    }
     setSettings((prev) => {
       const curArrows = prev.arrows || [];
       const safeIdx = Math.max(0, Math.min(Math.max(0, curArrows.length - 1), index));
@@ -670,6 +881,12 @@ export default function App() {
   };
 
   const handleRemoveArrow = (indexToRemove: number) => {
+    setSelectedObject((prev) => {
+      if (!prev || prev.kind !== 'arrow') return prev;
+      if (prev.index === indexToRemove) return null;
+      if (prev.index > indexToRemove) return { kind: 'arrow', index: prev.index - 1 };
+      return prev;
+    });
     setSettings((prev) => {
       const curArrows = prev.arrows ? [...prev.arrows] : [];
       const updated = curArrows.filter((_, i) => i !== indexToRemove);
@@ -693,6 +910,7 @@ export default function App() {
   };
 
   const handleDuplicateArrow = (indexToDup: number) => {
+    setSelectedObject({ kind: 'arrow', index: (settings.arrows || []).length });
     setSettings((prev) => {
       const curArrows = prev.arrows ? [...prev.arrows] : [];
       const source = curArrows[indexToDup] || curArrows[0];
@@ -715,6 +933,58 @@ export default function App() {
     openMenuSection('arrows');
     showToast('Flèche dupliquée !', 'success');
   };
+
+  // Validate currently selected object (null if nothing is selected)
+  const curFocusesForSelection =
+    settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+  const curArrowsForSelection = settings.arrows || [];
+
+  const validSelectedObject: { kind: 'zone' | 'arrow'; index: number } | null =
+    selectedObject?.kind === 'arrow'
+      ? curArrowsForSelection[selectedObject.index]?.enabled
+        ? selectedObject
+        : null
+      : selectedObject?.kind === 'zone'
+      ? curFocusesForSelection[selectedObject.index]?.enabled
+        ? selectedObject
+        : null
+      : null;
+
+  const effectiveSelectedObjectType: 'zone' | 'arrow' | null = validSelectedObject?.kind ?? null;
+  const canDeleteSelected = validSelectedObject !== null;
+
+  const handleDeleteSelectedObject = () => {
+    if (isExporting || isPreviewModalOpen || !validSelectedObject) return;
+    if (validSelectedObject.kind === 'arrow') {
+      handleRemoveArrow(validSelectedObject.index);
+      return;
+    }
+    if (validSelectedObject.kind === 'zone') {
+      handleRemoveFocusZone(validSelectedObject.index);
+    }
+  };
+
+  // Delete / Backspace keyboard shortcut to delete ONLY the currently selected canvas object
+  useEffect(() => {
+    const handleDeleteKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (isExporting || isPreviewModalOpen) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!canDeleteSelected) return;
+        e.preventDefault();
+        handleDeleteSelectedObject();
+      }
+    };
+
+    window.addEventListener('keydown', handleDeleteKeyDown);
+    return () => window.removeEventListener('keydown', handleDeleteKeyDown);
+  });
 
   const handleImportImage = (file: File) => {
     const isImage = file.type.startsWith('image/') || file.name.toLowerCase().endsWith('.svg');
@@ -1459,6 +1729,67 @@ export default function App() {
             <ExternalLink className="w-3.5 h-3.5 text-slate-500 hover:text-blue-600 transition-colors" />
           </a>
         </div>
+
+        {/* Workspace Layout Mode & Panel Width Controls */}
+        <div className="hidden md:flex items-center gap-2">
+          {(previewWidthPx !== null || controlsWidthPx !== null) && (
+            <button
+              type="button"
+              id="btn-reset-panel-widths"
+              onClick={handleResetPanelWidths}
+              title="Réinitialiser les largeurs personnalisées des panneaux"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-700 bg-white/75 hover:bg-white border border-black/[0.08] shadow-2xs transition-all cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Largeurs auto</span>
+            </button>
+          )}
+
+          <div className="macos-segmented p-0.5 flex items-center gap-0.5" title="Mode d'affichage des panneaux">
+            <button
+              type="button"
+              id="btn-mode-standard"
+              onClick={() => setWorkspaceMode('standard')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                workspaceMode === 'standard'
+                  ? 'macos-segmented-item-active text-slate-900 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Disposition standard côte à côte"
+            >
+              <Columns className="w-3 h-3" />
+              <span>Standard</span>
+            </button>
+            <button
+              type="button"
+              id="btn-mode-wide"
+              onClick={() => setWorkspaceMode('wide')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                workspaceMode === 'wide'
+                  ? 'macos-segmented-item-active text-slate-900 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Mode Pleine largeur : utilise toute la largeur de l'écran"
+            >
+              <Maximize className="w-3 h-3" />
+              <span>Pleine largeur</span>
+            </button>
+            <button
+              type="button"
+              id="btn-mode-stacked"
+              onClick={() => setWorkspaceMode('stacked')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                workspaceMode === 'stacked'
+                  ? 'macos-segmented-item-active text-slate-900 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Mode Empilé : prévisualisation au-dessus des paramètres (100% largeur libre)"
+            >
+              <Rows className="w-3 h-3" />
+              <span>Empilé</span>
+            </button>
+          </div>
+        </div>
       </header>
 
       {/* Photoshop-style Vertical Shape Toolbar (Global Floating Overlay with highest z-index) */}
@@ -1503,12 +1834,67 @@ export default function App() {
       />
 
       {/* Main Workspace Layout */}
-      <main className="relative z-10 flex-1 max-w-[1700px] w-full mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <main
+        className={`relative z-10 flex-1 w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col ${
+          workspaceMode === 'wide' || previewWidthPx !== null || controlsWidthPx !== null
+            ? 'max-w-none overflow-x-auto'
+            : 'max-w-[1700px]'
+        } ${
+          workspaceMode === 'stacked'
+            ? 'gap-8 items-center'
+            : 'lg:flex-row lg:items-start gap-6 lg:gap-0'
+        }`}
+      >
         {/* CENTER STAGE: Canvas Preview Workspace (macOS Window Panel) */}
         <section
+          ref={previewSectionRef}
           id="preview-section"
-          className="lg:col-span-6 xl:col-span-7 flex flex-col items-center justify-between macos-window p-6 sm:p-8 lg:p-10 relative min-h-[720px] xl:min-h-[820px] overflow-visible"
+          style={
+            previewWidthPx !== null
+              ? ({ '--preview-w': `${previewWidthPx}px` } as React.CSSProperties)
+              : undefined
+          }
+          className={`flex flex-col items-center justify-between macos-window p-6 sm:p-8 lg:p-10 relative min-h-[720px] xl:min-h-[820px] overflow-visible ${
+            workspaceMode === 'stacked'
+              ? previewWidthPx !== null
+                ? 'w-full lg:w-[var(--preview-w)] shrink-0'
+                : 'w-full'
+              : previewWidthPx !== null
+              ? 'w-full lg:w-[var(--preview-w)] lg:shrink-0'
+              : 'w-full lg:flex-[7_1_0%] lg:min-w-0'
+          }`}
         >
+          {/* Left Edge Resize Handle */}
+          <div
+            onPointerDown={(e) => startPanelResize(e, 'preview-left')}
+            onDoubleClick={() => setPreviewWidthPx(null)}
+            title="Glisser pour élargir/réduire la scène à gauche (Double-clic pour réinitialiser)"
+            className="hidden lg:flex absolute top-6 bottom-6 -left-1.5 w-3 cursor-ew-resize items-center justify-center group z-20"
+          >
+            <div
+              className={`w-1 rounded-full transition-all ${
+                resizingHandle === 'preview-left'
+                  ? 'h-20 bg-blue-500 shadow-xs'
+                  : 'h-12 bg-slate-300/0 group-hover:bg-blue-500/80'
+              }`}
+            />
+          </div>
+
+          {/* Right Edge Resize Handle */}
+          <div
+            onPointerDown={(e) => startPanelResize(e, 'preview-right')}
+            onDoubleClick={() => setPreviewWidthPx(null)}
+            title="Glisser pour élargir/réduire la scène à droite (Double-clic pour réinitialiser)"
+            className="hidden lg:flex absolute top-6 bottom-6 -right-1.5 w-3 cursor-ew-resize items-center justify-center group z-20"
+          >
+            <div
+              className={`w-1 rounded-full transition-all ${
+                resizingHandle === 'preview-right'
+                  ? 'h-20 bg-blue-500 shadow-xs'
+                  : 'h-12 bg-slate-300/0 group-hover:bg-blue-500/80'
+              }`}
+            />
+          </div>
           {/* Top Stage Header with Controls */}
           <div className="w-full flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-black/[0.06] text-xs">
             <div className="flex items-center gap-2 font-medium text-slate-800">
@@ -1757,7 +2143,9 @@ export default function App() {
             {/* Container for the plan de travail (macOS Frosted Tile) */}
             <div
               className={`relative z-10 w-full flex flex-col items-center justify-center p-8 sm:p-10 lg:p-12 macos-card bg-canvas-dots min-h-[540px] xl:min-h-[620px] ${
-                zoom > 1.0 ? 'max-w-none' : 'max-w-[480px] xl:max-w-[540px]'
+                zoom > 1.0 || previewWidthPx !== null || workspaceMode !== 'standard'
+                  ? 'max-w-none'
+                  : 'max-w-[480px] xl:max-w-[540px]'
               }`}
             >
               <PreviewCanvas
@@ -1771,6 +2159,8 @@ export default function App() {
                 onSelectActiveArrow={handleSelectActiveArrow}
                 onRemoveArrow={handleRemoveArrow}
                 onDuplicateArrow={handleDuplicateArrow}
+                selectedObjectType={effectiveSelectedObjectType}
+                onDeselectObject={() => setSelectedObject(null)}
                 previewRef={previewFrameRef}
                 isExporting={isExporting}
                 onDimensionsChange={setScreenDimensions}
@@ -1791,7 +2181,7 @@ export default function App() {
             <span className="flex items-center gap-1.5 text-slate-600 font-medium flex-wrap">
               <Focus className="w-3.5 h-3.5 text-slate-700" />
               <span>
-                Objets : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Flèches</kbd> pour déplacer (1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Alt + Flèches</kbd> pour micro-précision (0.1px).
+                Objets : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Flèches</kbd> pour déplacer (1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Alt + Flèches</kbd> pour micro-précision (0.1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Suppr</kbd> pour supprimer.
               </span>
               <span className="text-slate-400">|</span>
               <span>
@@ -1802,8 +2192,75 @@ export default function App() {
           </div>
         </section>
 
+        {/* Central Interactive Splitter between Preview & Controls */}
+        {workspaceMode !== 'stacked' && (
+          <div
+            onPointerDown={(e) => startPanelResize(e, 'split')}
+            onDoubleClick={handleResetPanelWidths}
+            title="Glisser pour ajuster le partage entre la scène et les paramètres (Double-clic pour réinitialiser)"
+            className="hidden lg:flex w-6 shrink-0 self-stretch items-center justify-center cursor-col-resize group select-none"
+          >
+            <div
+              className={`w-1 rounded-full transition-all ${
+                resizingHandle === 'split'
+                  ? 'h-24 bg-blue-500 shadow-sm'
+                  : 'h-16 bg-slate-300/75 group-hover:bg-blue-500 group-hover:h-24'
+              }`}
+            />
+          </div>
+        )}
+
         {/* RIGHT STAGE: Control Panel */}
-        <section id="controls-section" className="lg:col-span-6 xl:col-span-5 w-full">
+        <section
+          ref={controlsSectionRef}
+          id="controls-section"
+          style={
+            controlsWidthPx !== null
+              ? ({ '--controls-w': `${controlsWidthPx}px` } as React.CSSProperties)
+              : undefined
+          }
+          className={`relative ${
+            workspaceMode === 'stacked'
+              ? controlsWidthPx !== null
+                ? 'w-full lg:w-[var(--controls-w)] shrink-0'
+                : 'w-full'
+              : controlsWidthPx !== null
+              ? 'w-full lg:w-[var(--controls-w)] lg:shrink-0'
+              : 'w-full lg:flex-[5_1_0%] lg:min-w-0'
+          }`}
+        >
+          {/* Left Edge Resize Handle for Control Panel */}
+          <div
+            onPointerDown={(e) => startPanelResize(e, 'controls-left')}
+            onDoubleClick={() => setControlsWidthPx(null)}
+            title="Glisser pour élargir/réduire le panneau Paramètres à gauche (Double-clic pour réinitialiser)"
+            className="hidden lg:flex absolute top-6 bottom-6 -left-1.5 w-3 cursor-ew-resize items-center justify-center group z-20"
+          >
+            <div
+              className={`w-1 rounded-full transition-all ${
+                resizingHandle === 'controls-left'
+                  ? 'h-20 bg-blue-500 shadow-xs'
+                  : 'h-12 bg-slate-300/0 group-hover:bg-blue-500/80'
+              }`}
+            />
+          </div>
+
+          {/* Right Edge Resize Handle for Control Panel */}
+          <div
+            onPointerDown={(e) => startPanelResize(e, 'controls-right')}
+            onDoubleClick={() => setControlsWidthPx(null)}
+            title="Glisser pour élargir/réduire le panneau Paramètres à droite (Double-clic pour réinitialiser)"
+            className="hidden lg:flex absolute top-6 bottom-6 -right-1.5 w-3 cursor-ew-resize items-center justify-center group z-20"
+          >
+            <div
+              className={`w-1 rounded-full transition-all ${
+                resizingHandle === 'controls-right'
+                  ? 'h-20 bg-blue-500 shadow-xs'
+                  : 'h-12 bg-slate-300/0 group-hover:bg-blue-500/80'
+              }`}
+            />
+          </div>
+
           <ControlPanel
             settings={settings}
             screenDimensions={screenDimensions}

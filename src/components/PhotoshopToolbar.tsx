@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { FocusRect, ArrowAnnotation, ControlSectionKey } from '../types';
 import {
-  Square,
   Circle,
   Eye,
   EyeOff,
@@ -189,8 +188,6 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
   const isPillH = (activeFocus.shape === 'pill' || !activeFocus.shape) && activeFocus.width > activeFocus.height;
   const isPillV = (activeFocus.shape === 'pill' || !activeFocus.shape) && activeFocus.height >= activeFocus.width;
   const isCircle = activeFocus.shape === 'circle';
-  const isRounded = activeFocus.shape === 'rounded';
-  const isRectangle = activeFocus.shape === 'rectangle';
 
   // Apply Pill H (Hauteur 42px)
   const selectPillH = () => {
@@ -225,48 +222,6 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       x: Math.round(pillXPct * 10) / 10,
       y: Math.round(pillYPct * 10) / 10,
       margin: 5,
-    }, curActiveIndex);
-    onOpenSection?.('focus');
-  };
-
-  // Apply Rectangle Arrondi (35px)
-  const selectRounded = () => {
-    const roundedWPct = (35 / screenW) * 100;
-    const roundedHPct = (128 / screenH) * 100;
-    const currentCenterX = activeFocus.x + activeFocus.width / 2;
-    const currentCenterY = activeFocus.y + activeFocus.height / 2;
-    const newX = currentCenterX - roundedWPct / 2;
-    const newY = currentCenterY - roundedHPct / 2;
-    onUpdateFocus({
-      enabled: true,
-      shape: 'rounded',
-      radius: 12,
-      width: Math.round(roundedWPct * 10) / 10,
-      height: Math.round(roundedHPct * 10) / 10,
-      x: Math.round(newX * 10) / 10,
-      y: Math.round(newY * 10) / 10,
-      margin: 0,
-    }, curActiveIndex);
-    onOpenSection?.('focus');
-  };
-
-  // Apply Rectangle Net (35px)
-  const selectRectangle = () => {
-    const rectWPct = (35 / screenW) * 100;
-    const rectHPct = (128 / screenH) * 100;
-    const currentCenterX = activeFocus.x + activeFocus.width / 2;
-    const currentCenterY = activeFocus.y + activeFocus.height / 2;
-    const newX = currentCenterX - rectWPct / 2;
-    const newY = currentCenterY - rectHPct / 2;
-    onUpdateFocus({
-      enabled: true,
-      shape: 'rectangle',
-      radius: 0,
-      width: Math.round(rectWPct * 10) / 10,
-      height: Math.round(rectHPct * 10) / 10,
-      x: Math.round(newX * 10) / 10,
-      y: Math.round(newY * 10) / 10,
-      margin: 0,
     }, curActiveIndex);
     onOpenSection?.('focus');
   };
@@ -418,7 +373,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
                     <span>{f.mode === 'blur' ? '💧' : '🎯'}</span>
                     <span className="truncate">{f.name || `Zone ${idx + 1}`}</span>
                   </button>
-                  {allFocuses.length > 1 && onRemoveFocusZone && (
+                  {(allFocuses.length > 1 || f.enabled) && onRemoveFocusZone && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -519,41 +474,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
         />
       </button>
 
-      {/* Shape Tool 3: Rectangle Arrondi */}
-      <button
-        type="button"
-        id="ps-tool-rounded"
-        onClick={selectRounded}
-        title="Rectangle Arrondi"
-        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-          isRounded && activeFocus.enabled
-            ? 'bg-slate-900 text-white shadow-xs'
-            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-        }`}
-      >
-        <div
-          className={`w-3 h-3.5 rounded-[4px] border ${
-            isRounded && activeFocus.enabled ? 'border-white bg-white/40' : 'border-slate-700'
-          }`}
-        />
-      </button>
-
-      {/* Shape Tool 4: Rectangle Net */}
-      <button
-        type="button"
-        id="ps-tool-rectangle"
-        onClick={selectRectangle}
-        title="Rectangle Net (Coins droits)"
-        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-          isRectangle && activeFocus.enabled
-            ? 'bg-slate-900 text-white shadow-xs'
-            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-        }`}
-      >
-        <Square className="w-3 h-3" />
-      </button>
-
-      {/* Shape Tool 5: Cercle (60px × 60px) */}
+      {/* Shape Tool 3: Cercle (60px × 60px) */}
       <button
         type="button"
         id="ps-tool-circle"
