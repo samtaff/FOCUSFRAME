@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   FrameSettings,
   BackgroundType,
@@ -9,6 +9,7 @@ import {
   BlurStyle,
   ArrowAnnotation,
   FocusRect,
+  ControlSectionKey,
 } from '../types';
 import {
   GRADIENT_PRESETS,
@@ -76,6 +77,9 @@ interface ControlPanelProps {
   onReset: () => void;
   isExporting: boolean;
   copiedSuccess: boolean;
+  openSections?: Record<ControlSectionKey, boolean>;
+  onToggleSection?: (sectionKey: ControlSectionKey) => void;
+  sectionRevealRequest?: { key: ControlSectionKey; nonce: number } | null;
 }
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
@@ -105,16 +109,51 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onReset,
   isExporting,
   copiedSuccess,
+  openSections: controlledOpenSections,
+  onToggleSection,
+  sectionRevealRequest,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const sectionRefs = useRef<Partial<Record<ControlSectionKey, HTMLElement | null>>>({});
   const [unit, setUnit] = useState<'px' | '%'>('px');
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+  const [internalOpenSections, setInternalOpenSections] = useState<Record<ControlSectionKey, boolean>>({
     source: false,
     container: false,
     focus: false,
     arrows: false,
     export: false,
   });
+
+  const openSections = controlledOpenSections ?? internalOpenSections;
+
+  useEffect(() => {
+    if (!sectionRevealRequest) return;
+    const { key } = sectionRevealRequest;
+    const rafId = requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      const target = sectionRefs.current[key];
+      if (!container || !target) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const visibleHeight =
+        Math.min(targetRect.bottom, containerRect.bottom) - Math.max(targetRect.top, containerRect.top);
+      const isComfortablyVisible =
+        targetRect.top >= containerRect.top - 8 &&
+        targetRect.top <= containerRect.bottom - 140 &&
+        visibleHeight >= Math.min(targetRect.height, 220);
+
+      if (!isComfortablyVisible) {
+        const relativeTop = targetRect.top - containerRect.top + container.scrollTop;
+        container.scrollTo({
+          top: Math.max(0, relativeTop - 12),
+          behavior: 'smooth',
+        });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [sectionRevealRequest]);
 
   const allFocuses = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
   const currentActiveFocusIndex = Math.max(0, Math.min(allFocuses.length - 1, settings.activeFocusIndex ?? 0));
@@ -131,8 +170,12 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     onUpdateArrow?.(updates, currentArrowIndex);
   };
 
-  const toggleSection = (sectionKey: string) => {
-    setOpenSections((prev) => ({
+  const toggleSection = (sectionKey: ControlSectionKey) => {
+    if (onToggleSection) {
+      onToggleSection(sectionKey);
+      return;
+    }
+    setInternalOpenSections((prev) => ({
       ...prev,
       [sectionKey]: !prev[sectionKey],
     }));
@@ -199,9 +242,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </button>
       </div>
 
-      <div className="p-5 space-y-6 overflow-y-auto max-h-[calc(100vh-160px)]">
+      <div ref={scrollContainerRef} className="p-5 space-y-6 overflow-y-auto max-h-[calc(100vh-160px)]">
         {/* ================= SECTION 1: SOURCE ASSETS / IMPORT ================= */}
-        <section className="space-y-3">
+        <section
+          ref={(el) => {
+            sectionRefs.current.source = el;
+          }}
+          className="space-y-3"
+        >
           <button
             type="button"
             onClick={() => toggleSection('source')}
@@ -242,7 +290,12 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </section>
 
         {/* ================= SECTION 2: CADRE & FOND ================= */}
-        <section className="pt-4 border-t border-black/[0.06] space-y-4">
+        <section
+          ref={(el) => {
+            sectionRefs.current.container = el;
+          }}
+          className="pt-4 border-t border-black/[0.06] space-y-4"
+        >
           <button
             type="button"
             onClick={() => toggleSection('container')}
@@ -847,7 +900,12 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </section>
 
         {/* ================= SECTION 3: FOCUS ZONE ================= */}
-        <section className="pt-4 border-t border-black/[0.06] space-y-4">
+        <section
+          ref={(el) => {
+            sectionRefs.current.focus = el;
+          }}
+          className="pt-4 border-t border-black/[0.06] space-y-4"
+        >
           <div className="flex items-center justify-between">
             <button
               type="button"
@@ -1975,7 +2033,12 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </section>
 
         {/* ================= SECTION 3.5: FLÈCHE D'ANNOTATION (ROUGE FIXE 40x16px) ================= */}
-        <section className="pt-4 border-t border-black/[0.06] space-y-3">
+        <section
+          ref={(el) => {
+            sectionRefs.current.arrows = el;
+          }}
+          className="pt-4 border-t border-black/[0.06] space-y-3"
+        >
           <div className="flex items-center justify-between">
             <button
               type="button"
@@ -2175,7 +2238,12 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </section>
 
         {/* ================= SECTION 4: EXPORT PNG ================= */}
-        <section className="pt-4 border-t border-black/[0.06] space-y-3.5">
+        <section
+          ref={(el) => {
+            sectionRefs.current.export = el;
+          }}
+          className="pt-4 border-t border-black/[0.06] space-y-3.5"
+        >
           <div className="flex items-center justify-between">
             <button
               type="button"

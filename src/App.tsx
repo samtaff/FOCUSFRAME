@@ -3,7 +3,7 @@ import { PreviewCanvas } from './components/PreviewCanvas';
 import { ControlPanel } from './components/ControlPanel';
 import { PhotoshopToolbar } from './components/PhotoshopToolbar';
 import { ExportPreviewModal } from './components/ExportPreviewModal';
-import { FrameSettings, FocusRect, GuideLine, ArrowAnnotation } from './types';
+import { FrameSettings, FocusRect, GuideLine, ArrowAnnotation, ControlSectionKey } from './types';
 import { SAMPLE_IMAGES, GRADIENT_PRESETS } from './presets';
 import { drawArrowShape } from './utils/arrow';
 import { toPng, toBlob } from 'html-to-image';
@@ -199,6 +199,35 @@ export default function App() {
   const [showHandles, setShowHandles] = useState<boolean>(true);
   const [guides, setGuides] = useState<GuideLine[]>([]);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState<boolean>(false);
+  const [openSections, setOpenSections] = useState<Record<ControlSectionKey, boolean>>({
+    source: false,
+    container: false,
+    focus: false,
+    arrows: false,
+    export: false,
+  });
+  const [sectionRevealRequest, setSectionRevealRequest] = useState<{
+    key: ControlSectionKey;
+    nonce: number;
+  } | null>(null);
+
+  const openMenuSection = useCallback((sectionKey: ControlSectionKey) => {
+    setOpenSections((prev) => ({
+      ...prev,
+      [sectionKey]: true,
+    }));
+    setSectionRevealRequest((prev) => ({
+      key: sectionKey,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
+
+  const handleToggleSection = useCallback((sectionKey: ControlSectionKey) => {
+    setOpenSections((prev) => ({
+      ...prev,
+      [sectionKey]: !prev[sectionKey],
+    }));
+  }, []);
 
   const previewFrameRef = useRef<HTMLDivElement>(null);
   const stageContainerRef = useRef<HTMLDivElement>(null);
@@ -355,13 +384,13 @@ export default function App() {
     };
   }, [isPanning]);
 
-  // Ctrl/Cmd + Wheel to zoom, and standard wheel to pan when zoomed
+  // Alt + Wheel to zoom, and standard wheel to pan when zoomed
   useEffect(() => {
     const stageEl = stageContainerRef.current;
     if (!stageEl) return;
 
     const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
+      if (e.altKey) {
         e.preventDefault();
         if (e.deltaY < 0) {
           setZoom((prev) => Math.min(5.0, Math.round((prev + (prev >= 2.0 ? 0.25 : 0.1)) * 100) / 100));
@@ -411,6 +440,7 @@ export default function App() {
         focus: curFocuses[safeIdx],
       };
     });
+    openMenuSection('focus');
   };
 
   const handleAddFocusZone = () => {
@@ -453,6 +483,7 @@ export default function App() {
         focus: newZone,
       };
     });
+    openMenuSection('focus');
     showToast('Nouvelle zone de focus ajoutée !', 'success');
   };
 
@@ -501,6 +532,7 @@ export default function App() {
         focus: newZone,
       };
     });
+    openMenuSection('focus');
     showToast('Zone de flou / censure ajoutée !', 'info');
   };
 
@@ -520,6 +552,7 @@ export default function App() {
         focus: updated[nextActive],
       };
     });
+    openMenuSection('focus');
     showToast('Zone de focus supprimée', 'info');
   };
 
@@ -542,6 +575,7 @@ export default function App() {
         focus: dup,
       };
     });
+    openMenuSection('focus');
     showToast('Zone de focus dupliquée !', 'success');
   };
 
@@ -605,6 +639,7 @@ export default function App() {
         activeArrowIndex: updated.length - 1,
       };
     });
+    openMenuSection('arrows');
     showToast('Flèche rouge ajoutée !', 'success');
   };
 
@@ -631,6 +666,7 @@ export default function App() {
         activeArrowIndex: safeIdx,
       };
     });
+    openMenuSection('arrows');
   };
 
   const handleRemoveArrow = (indexToRemove: number) => {
@@ -652,6 +688,7 @@ export default function App() {
         activeArrowIndex: nextActive,
       };
     });
+    openMenuSection('arrows');
     showToast('Flèche supprimée', 'info');
   };
 
@@ -675,6 +712,7 @@ export default function App() {
         activeArrowIndex: updated.length - 1,
       };
     });
+    openMenuSection('arrows');
     showToast('Flèche dupliquée !', 'success');
   };
 
@@ -1442,10 +1480,17 @@ export default function App() {
         screenW={screenDimensions.width}
         screenH={screenDimensions.height}
         containerRef={stageContainerRef}
-        onSaveAs={() => handleExportPng(true)}
-        onPreviewExport={() => setIsPreviewModalOpen(true)}
+        onSaveAs={() => {
+          openMenuSection('export');
+          handleExportPng(true);
+        }}
+        onPreviewExport={() => {
+          openMenuSection('export');
+          setIsPreviewModalOpen(true);
+        }}
         showHandles={showHandles}
         onToggleShowHandles={() => {
+          openMenuSection('focus');
           setShowHandles((prev) => {
             const next = !prev;
             showToast(next ? 'Poignées & repères activés' : 'Poignées & repères masqués (rendu épuré)', 'info');
@@ -1454,6 +1499,7 @@ export default function App() {
         }}
         isHandToolActive={isHandToolActive}
         onToggleHandTool={handleToggleHandTool}
+        onOpenSection={openMenuSection}
       />
 
       {/* Main Workspace Layout */}
@@ -1478,7 +1524,10 @@ export default function App() {
               <button
                 type="button"
                 id="btn-quick-preview-modal"
-                onClick={() => setIsPreviewModalOpen(true)}
+                onClick={() => {
+                  openMenuSection('export');
+                  setIsPreviewModalOpen(true);
+                }}
                 title="Aperçu du rendu final avant export (Taille réelle HD)"
                 className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md font-medium text-blue-700 hover:text-blue-900 hover:bg-blue-50/80 transition-all cursor-pointer"
               >
@@ -1493,6 +1542,7 @@ export default function App() {
                 type="button"
                 id="btn-toggle-handles"
                 onClick={() => {
+                  openMenuSection('focus');
                   setShowHandles((prev) => {
                     const nextVal = !prev;
                     showToast(nextVal ? 'Poignées & repères affichés' : 'Poignées & repères masqués (rendu épuré)', 'info');
@@ -1654,11 +1704,12 @@ export default function App() {
                 <button
                   type="button"
                   id="btn-quick-toggle-radius"
-                  onClick={() =>
+                  onClick={() => {
                     handleUpdateSettings({
                       screenshotRadius: (settings.screenshotRadius ?? 15) === 0 ? 15 : 0,
-                    })
-                  }
+                    });
+                    openMenuSection('container');
+                  }}
                   title={
                     (settings.screenshotRadius ?? 15) === 0
                       ? 'Coins droits 90° nets (0px, sans rognage). Cliquer pour arrondir (15px).'
@@ -1744,7 +1795,7 @@ export default function App() {
               </span>
               <span className="text-slate-400">|</span>
               <span>
-                Canevas : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Espace</kbd> + Clic ou Outil Main. Zoom : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Ctrl</kbd> + Molette.
+                Canevas : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Espace</kbd> + Clic ou Outil Main. Zoom : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Alt</kbd> + Molette.
               </span>
             </span>
             <span className="font-mono text-[11px] text-slate-400 shrink-0">Export PNG HD</span>
@@ -1786,6 +1837,9 @@ export default function App() {
             onReset={handleReset}
             isExporting={isExporting}
             copiedSuccess={copiedSuccess}
+            openSections={openSections}
+            onToggleSection={handleToggleSection}
+            sectionRevealRequest={sectionRevealRequest}
           />
         </section>
       </main>

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { FocusRect, ArrowAnnotation } from '../types';
+import { FocusRect, ArrowAnnotation, ControlSectionKey } from '../types';
 import {
   Square,
   Circle,
@@ -49,6 +49,7 @@ interface PhotoshopToolbarProps {
   onToggleShowHandles?: () => void;
   isHandToolActive?: boolean;
   onToggleHandTool?: () => void;
+  onOpenSection?: (sectionKey: ControlSectionKey) => void;
 }
 
 const STORAGE_KEY = 'focusframe_toolbar_position_v2';
@@ -77,6 +78,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
   onToggleShowHandles,
   isHandToolActive = false,
   onToggleHandTool,
+  onOpenSection,
 }) => {
   const allFocuses = focuses && focuses.length > 0 ? focuses : [focus];
   const curActiveIndex = Math.max(0, Math.min(allFocuses.length - 1, activeFocusIndex));
@@ -205,6 +207,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       y: 35,
       margin: 0,
     }, curActiveIndex);
+    onOpenSection?.('focus');
   };
 
   // Apply Pill V (35px × 128px)
@@ -223,6 +226,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       y: Math.round(pillYPct * 10) / 10,
       margin: 5,
     }, curActiveIndex);
+    onOpenSection?.('focus');
   };
 
   // Apply Rectangle Arrondi (35px)
@@ -243,6 +247,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       y: Math.round(newY * 10) / 10,
       margin: 0,
     }, curActiveIndex);
+    onOpenSection?.('focus');
   };
 
   // Apply Rectangle Net (35px)
@@ -263,6 +268,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       y: Math.round(newY * 10) / 10,
       margin: 0,
     }, curActiveIndex);
+    onOpenSection?.('focus');
   };
 
   // Apply Circle (60px × 60px)
@@ -282,6 +288,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       y: Math.round(newY * 10) / 10,
       margin: 0,
     }, curActiveIndex);
+    onOpenSection?.('focus');
   };
 
   // Center both
@@ -290,6 +297,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       x: Math.round(((100 - activeFocus.width) / 2) * 10) / 10,
       y: Math.round(((100 - activeFocus.height) / 2) * 10) / 10,
     }, curActiveIndex);
+    onOpenSection?.('focus');
   };
 
   // Cycle through zones quickly
@@ -309,6 +317,8 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
         position: 'fixed',
         top: 0,
         left: 0,
+        backdropFilter: 'blur(1px)',
+        WebkitBackdropFilter: 'blur(1px)',
       }}
       className={`z-[999] select-none transition-shadow duration-150 ${
         isHorizontal
@@ -318,7 +328,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
         isDraggingToolbar
           ? 'cursor-grabbing shadow-[0_24px_50px_rgba(0,0,0,0.30),0_4px_12px_rgba(0,0,0,0.15)] ring-2 ring-indigo-500/50 scale-[1.02]'
           : 'shadow-[0_12px_32px_rgba(0,0,0,0.15),0_2px_6px_rgba(0,0,0,0.08)] hover:shadow-[0_16px_36px_rgba(0,0,0,0.20)]'
-      } bg-white/85 backdrop-blur-2xl border border-slate-200/80 text-slate-800`}
+      } bg-white/85 backdrop-blur-[1px] border border-slate-200/80 text-slate-800`}
     >
       {/* Sleek Drag Handle */}
       <div
@@ -349,6 +359,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
             } else {
               setShowZonePicker(true);
             }
+            onOpenSection?.('focus');
           }}
           title={`Zone active: ${activeFocus.name || `Zone ${curActiveIndex + 1}`} (${activeFocus.mode === 'blur' ? '💧 Flou' : '🎯 Focus'}) - Cliquez pour gérer les zones`}
           className={`w-7 h-7 rounded-lg text-[10px] font-bold font-mono transition-all flex items-center justify-center cursor-pointer shadow-2xs ${
@@ -363,7 +374,11 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
         {/* Floating Zone Picker Flyout Panel */}
         {showZonePicker && (
           <div
-            className={`absolute z-50 p-2 bg-white/95 backdrop-blur-xl border border-black/10 rounded-xl shadow-xl flex flex-col gap-1.5 w-44 animate-in fade-in zoom-in-95 ${
+            style={{
+              backdropFilter: 'blur(1px)',
+              WebkitBackdropFilter: 'blur(1px)',
+            }}
+            className={`absolute z-50 p-2 bg-white/95 backdrop-blur-[1px] border border-black/10 rounded-xl shadow-xl flex flex-col gap-1.5 w-44 animate-in fade-in zoom-in-95 ${
               isHorizontal ? 'top-full left-0 mt-2' : 'left-full top-0 ml-2'
             }`}
           >
@@ -622,6 +637,7 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
             },
             curActiveIndex
           );
+          onOpenSection?.('focus');
         }}
         title={
           activeFocus.mode === 'blur'
@@ -656,7 +672,10 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       <button
         type="button"
         id="ps-tool-toggle-border"
-        onClick={() => onUpdateFocus({ showBorder: !activeFocus.showBorder }, curActiveIndex)}
+        onClick={() => {
+          onUpdateFocus({ showBorder: !activeFocus.showBorder }, curActiveIndex);
+          onOpenSection?.('focus');
+        }}
         title={activeFocus.showBorder ? 'Masquer le contour' : 'Afficher le contour'}
         className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
           activeFocus.showBorder
@@ -675,7 +694,10 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       <button
         type="button"
         id="ps-tool-toggle-focus"
-        onClick={() => onUpdateFocus({ enabled: !activeFocus.enabled }, curActiveIndex)}
+        onClick={() => {
+          onUpdateFocus({ enabled: !activeFocus.enabled }, curActiveIndex);
+          onOpenSection?.('focus');
+        }}
         title={activeFocus.enabled ? 'Désactiver la zone' : 'Activer la zone'}
         className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
           activeFocus.enabled

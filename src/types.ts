@@ -100,3 +100,6 @@ export interface GuideLine {
   orientation: 'horizontal' | 'vertical';
   position: number; // in px relative to screenshot (0, 0)
 }
+
+export type ControlSectionKey = 'source' | 'container' | 'focus' | 'arrows' | 'export';
+

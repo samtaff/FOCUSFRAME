@@ -215,9 +215,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
-    if (focusIdx !== activeFocusIndex) {
-      onSelectActiveFocus?.(focusIdx);
-    }
+    onSelectActiveFocus?.(focusIdx);
 
     setIsDragging(true);
     setDragAction(action);
