@@ -1,6 +1,101 @@
 @import "tailwindcss";
 
+:root {
+  /* Couleurs monochrome épurées */
+  --cp-bg: #ffffff;
+  --cp-surface: #fafafa;
+  --cp-surface-hover: #f5f5f5;
+  --cp-surface-active: #ffffff;
+  --cp-border: #e5e5e5;
+  --cp-border-strong: #d4d4d4;
+  --cp-ink: #0a0a0a;
+  --cp-muted: #737373;
+  --cp-switch-off: #d4d4d4;
+  --cp-switch-on: #0a0a0a;
+  --cp-thumb: #ffffff;
+
+  /* Rayons */
+  --cp-radius-panel: 20px;
+  --cp-radius-card: 14px;
+  --cp-radius-control: 12px;
+  --cp-radius-input: 10px;
+  --cp-radius-pill: 9999px;
+
+  /* Espacements */
+  --cp-space-1: 4px;
+  --cp-space-2: 8px;
+  --cp-space-3: 12px;
+  --cp-space-4: 16px;
+  --cp-space-5: 20px;
+}
+
 @layer utilities {
+  .cp-panel {
+    background-color: var(--cp-bg);
+    color: var(--cp-ink);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--cp-radius-panel);
+    box-shadow: 0 10px 30px -12px rgba(10, 10, 10, 0.08);
+  }
+
+  .cp-surface {
+    background-color: var(--cp-surface);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--cp-radius-card);
+  }
+
+  .cp-input {
+    background-color: var(--cp-surface);
+    color: var(--cp-ink);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--cp-radius-input);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .cp-input:focus,
+  .cp-input:focus-within {
+    background-color: var(--cp-bg);
+    border-color: var(--cp-ink);
+    outline: none;
+  }
+
+  .cp-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    background: var(--cp-border);
+    border-radius: var(--cp-radius-pill);
+    outline: none;
+  }
+
+  .cp-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--cp-thumb);
+    border: 1.5px solid var(--cp-ink);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    cursor: pointer;
+    transition: transform 0.1s ease;
+  }
+
+  .cp-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.1);
+  }
+
+  .cp-slider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--cp-thumb);
+    border: 1.5px solid var(--cp-ink);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    cursor: pointer;
+  }
+
   .bg-checkerboard {
     background-image: 
       linear-gradient(45deg, #e2e8f0 25%, transparent 25%), 

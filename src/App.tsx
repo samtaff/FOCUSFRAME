@@ -221,7 +221,7 @@ export default function App() {
   const [openSections, setOpenSections] = useState<Record<ControlSectionKey, boolean>>({
     source: false,
     container: false,
-    focus: false,
+    focus: true,
     arrows: false,
     export: false,
   });
@@ -709,11 +709,17 @@ export default function App() {
   const handleAddFocusZone = (presetShape: 'pill-h' | 'pill-v' | 'circle' = 'pill-h') => {
     flushHistoryGesture();
     const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
-    const nextIdx = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
+    const activeCount = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
+    if (activeCount >= 5) {
+      showToast('Maximum 5 zones autorisées.', 'info');
+      return;
+    }
+    const nextIdx = activeCount;
     setSelectedObject({ kind: 'zone', index: nextIdx });
     setSettings((prev) => {
       const rawFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
       const curFocuses = rawFocuses.length === 1 && !rawFocuses[0].enabled ? [] : rawFocuses;
+      if (curFocuses.length >= 5) return prev;
       const newZoneNumber = curFocuses.length + 1;
       const screenW = screenDimensions.width || 194;
       const screenH = screenDimensions.height || 466;
@@ -776,14 +782,20 @@ export default function App() {
   const handleAddBlurZone = (placement?: 'above' | 'below') => {
     flushHistoryGesture();
     const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
-    const nextIdx = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
+    const activeCount = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
+    if (activeCount >= 5) {
+      showToast('Maximum 5 zones autorisées.', 'info');
+      return;
+    }
+    const nextIdx = activeCount;
     setSelectedObject({ kind: 'zone', index: nextIdx });
     setSettings((prev) => {
       const rawFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
       const curFocuses = rawFocuses.length === 1 && !rawFocuses[0].enabled ? [] : rawFocuses;
+      if (curFocuses.length >= 5) return prev;
       const newZoneNumber = curFocuses.length + 1;
-      const screenW = screenDimensions.width || 204;
-      const screenH = screenDimensions.height || 490;
+      const screenW = screenDimensions.width || 194;
+      const screenH = screenDimensions.height || 466;
 
       // Default blur area: horizontal rounded strip placed cleanly above or below the focus zone
       const blurW = Math.min(screenW * 0.86, Math.max(140, screenW - 16));
@@ -895,9 +907,14 @@ export default function App() {
   const handleDuplicateFocusZone = (indexToDup: number) => {
     flushHistoryGesture();
     const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+    if (rawList.length >= 5) {
+      showToast('Maximum 5 zones autorisées.', 'info');
+      return;
+    }
     setSelectedObject({ kind: 'zone', index: rawList.length });
     setSettings((prev) => {
       const curFocuses = prev.focuses && prev.focuses.length > 0 ? [...prev.focuses] : [{ ...prev.focus }];
+      if (curFocuses.length >= 5) return prev;
       const source = curFocuses[indexToDup] || curFocuses[0];
       const newZoneNumber = curFocuses.length + 1;
       const dup: FocusRect = {
@@ -1932,14 +1949,8 @@ export default function App() {
       onDragOver={handlePageDragOver}
       onDragLeave={handlePageDragLeave}
       onDrop={handlePageDrop}
-      className="min-h-screen bg-gradient-to-b from-[#edf0f4] via-[#f4f6f9] to-[#ffffff] text-slate-800 font-sans flex flex-col relative selection:bg-slate-900 selection:text-white"
+      className="min-h-screen bg-gradient-to-br from-slate-100 via-blue-50/40 to-indigo-50/50 text-slate-900 font-sans flex flex-col relative selection:bg-blue-500/20 selection:text-blue-900"
     >
-      {/* Subtle macOS Ambient Depth Glows for Smoked Glass Refraction */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
-        <div className="absolute -top-32 left-1/4 w-[750px] h-[550px] bg-slate-300/45 rounded-full blur-[120px]" />
-        <div className="absolute top-1/3 -right-20 w-[650px] h-[650px] bg-slate-200/60 rounded-full blur-[130px]" />
-        <div className="absolute -bottom-24 left-10 w-[850px] h-[550px] bg-slate-300/35 rounded-full blur-[130px]" />
-      </div>
 
       {/* Drag Over Overlay */}
       {isDragOverPage && (
@@ -2538,6 +2549,7 @@ export default function App() {
           <ControlPanel
             settings={settings}
             screenDimensions={screenDimensions}
+            screenshotSrc={currentImageSrc}
             onUpdateSettings={handleUpdateSettings}
             onUpdateFocus={handleUpdateFocus}
             onSelectActiveFocus={handleSelectActiveFocus}
