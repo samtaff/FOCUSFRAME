@@ -190,7 +190,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const observer = new ResizeObserver(updateDims);
     observer.observe(screenshotBoxRef.current);
     return () => observer.disconnect();
-  }, [onDimensionsChange, imageSrc, settings.padding, settings.exportFormat, settings.exportCustomHeight, zoom, imageNaturalRatio]);
+  }, [onDimensionsChange, imageSrc, settings.padding, settings.exportFormat, settings.exportCustomHeight, settings.exportCustomWidth, zoom, imageNaturalRatio]);
 
   // Background style computation
   const getBackgroundStyle = () => {
@@ -290,127 +290,55 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           },
           dragFocusIndex
         );
-      } else if (dragAction === 'e') {
-        // Right edge handle: expands/contracts symmetrically from center
-        const startCenterX = startFocus.x + startFocus.width / 2;
-        let newW = Math.max(2, startFocus.width + deltaXPercent * 2);
-        if (snapEnabled && Math.abs(newW - 100) < snapTolXPct * 2) {
-          newW = 100;
+      } else {
+        // Edge-anchored resize: dragging a handle moves only that edge/corner while keeping the opposite edge fixed
+        const minSizePct = 2;
+        const startLeft = startFocus.x;
+        const startRight = startFocus.x + startFocus.width;
+        const startTop = startFocus.y;
+        const startBottom = startFocus.y + startFocus.height;
+
+        let newX = startLeft;
+        let newY = startTop;
+        let newW = startFocus.width;
+        let newH = startFocus.height;
+
+        if (dragAction === 'e' || dragAction === 'ne' || dragAction === 'se') {
+          let rightEdge = Math.max(startLeft + minSizePct, startRight + deltaXPercent);
+          if (snapEnabled && Math.abs(rightEdge - 100) < snapTolXPct && 100 - startLeft >= minSizePct) {
+            rightEdge = 100;
+          }
+          newW = Math.max(minSizePct, rightEdge - startLeft);
+        } else if (dragAction === 'w' || dragAction === 'nw' || dragAction === 'sw') {
+          let leftEdge = Math.min(startRight - minSizePct, startLeft + deltaXPercent);
+          if (snapEnabled && Math.abs(leftEdge) < snapTolXPct && startRight >= minSizePct) {
+            leftEdge = 0;
+          }
+          newX = leftEdge;
+          newW = Math.max(minSizePct, startRight - leftEdge);
         }
-        const newX = startCenterX - newW / 2;
-        onUpdateFocus(
-          {
-            x: Math.round(newX * 1000) / 1000,
-            width: Math.max(2, Math.round(newW * 1000) / 1000),
-          },
-          dragFocusIndex
-        );
-      } else if (dragAction === 'w') {
-        // Left edge handle: expands/contracts symmetrically from center
-        const startCenterX = startFocus.x + startFocus.width / 2;
-        let newW = Math.max(2, startFocus.width - deltaXPercent * 2);
-        if (snapEnabled && Math.abs(newW - 100) < snapTolXPct * 2) {
-          newW = 100;
+
+        if (dragAction === 's' || dragAction === 'se' || dragAction === 'sw') {
+          let bottomEdge = Math.max(startTop + minSizePct, startBottom + deltaYPercent);
+          if (snapEnabled && Math.abs(bottomEdge - 100) < snapTolYPct && 100 - startTop >= minSizePct) {
+            bottomEdge = 100;
+          }
+          newH = Math.max(minSizePct, bottomEdge - startTop);
+        } else if (dragAction === 'n' || dragAction === 'ne' || dragAction === 'nw') {
+          let topEdge = Math.min(startBottom - minSizePct, startTop + deltaYPercent);
+          if (snapEnabled && Math.abs(topEdge) < snapTolYPct && startBottom >= minSizePct) {
+            topEdge = 0;
+          }
+          newY = topEdge;
+          newH = Math.max(minSizePct, startBottom - topEdge);
         }
-        const newX = startCenterX - newW / 2;
-        onUpdateFocus(
-          {
-            x: Math.round(newX * 1000) / 1000,
-            width: Math.max(2, Math.round(newW * 1000) / 1000),
-          },
-          dragFocusIndex
-        );
-      } else if (dragAction === 's') {
-        // Bottom edge handle: expands/contracts symmetrically from center
-        const startCenterY = startFocus.y + startFocus.height / 2;
-        let newH = Math.max(2, startFocus.height + deltaYPercent * 2);
-        if (snapEnabled && Math.abs(newH - 100) < snapTolYPct * 2) {
-          newH = 100;
-        }
-        const newY = startCenterY - newH / 2;
-        onUpdateFocus(
-          {
-            y: Math.round(newY * 1000) / 1000,
-            height: Math.max(2, Math.round(newH * 1000) / 1000),
-          },
-          dragFocusIndex
-        );
-      } else if (dragAction === 'n') {
-        // Top edge handle: expands/contracts symmetrically from center
-        const startCenterY = startFocus.y + startFocus.height / 2;
-        let newH = Math.max(2, startFocus.height - deltaYPercent * 2);
-        if (snapEnabled && Math.abs(newH - 100) < snapTolYPct * 2) {
-          newH = 100;
-        }
-        const newY = startCenterY - newH / 2;
-        onUpdateFocus(
-          {
-            y: Math.round(newY * 1000) / 1000,
-            height: Math.max(2, Math.round(newH * 1000) / 1000),
-          },
-          dragFocusIndex
-        );
-      } else if (dragAction === 'se') {
-        const startCenterX = startFocus.x + startFocus.width / 2;
-        const startCenterY = startFocus.y + startFocus.height / 2;
-        let newW = Math.max(2, startFocus.width + deltaXPercent * 2);
-        let newH = Math.max(2, startFocus.height + deltaYPercent * 2);
-        const newX = startCenterX - newW / 2;
-        const newY = startCenterY - newH / 2;
+
         onUpdateFocus(
           {
             x: Math.round(newX * 1000) / 1000,
             y: Math.round(newY * 1000) / 1000,
-            width: Math.max(2, Math.round(newW * 1000) / 1000),
-            height: Math.max(2, Math.round(newH * 1000) / 1000),
-          },
-          dragFocusIndex
-        );
-      } else if (dragAction === 'nw') {
-        const startCenterX = startFocus.x + startFocus.width / 2;
-        const startCenterY = startFocus.y + startFocus.height / 2;
-        let newW = Math.max(2, startFocus.width - deltaXPercent * 2);
-        let newH = Math.max(2, startFocus.height - deltaYPercent * 2);
-        const newX = startCenterX - newW / 2;
-        const newY = startCenterY - newH / 2;
-        onUpdateFocus(
-          {
-            x: Math.round(newX * 1000) / 1000,
-            y: Math.round(newY * 1000) / 1000,
-            width: Math.max(2, Math.round(newW * 1000) / 1000),
-            height: Math.max(2, Math.round(newH * 1000) / 1000),
-          },
-          dragFocusIndex
-        );
-      } else if (dragAction === 'ne') {
-        const startCenterX = startFocus.x + startFocus.width / 2;
-        const startCenterY = startFocus.y + startFocus.height / 2;
-        let newW = Math.max(2, startFocus.width + deltaXPercent * 2);
-        let newH = Math.max(2, startFocus.height - deltaYPercent * 2);
-        const newX = startCenterX - newW / 2;
-        const newY = startCenterY - newH / 2;
-        onUpdateFocus(
-          {
-            x: Math.round(newX * 1000) / 1000,
-            y: Math.round(newY * 1000) / 1000,
-            width: Math.max(2, Math.round(newW * 1000) / 1000),
-            height: Math.max(2, Math.round(newH * 1000) / 1000),
-          },
-          dragFocusIndex
-        );
-      } else if (dragAction === 'sw') {
-        const startCenterX = startFocus.x + startFocus.width / 2;
-        const startCenterY = startFocus.y + startFocus.height / 2;
-        let newW = Math.max(2, startFocus.width - deltaXPercent * 2);
-        let newH = Math.max(2, startFocus.height + deltaYPercent * 2);
-        const newX = startCenterX - newW / 2;
-        const newY = startCenterY - newH / 2;
-        onUpdateFocus(
-          {
-            x: Math.round(newX * 1000) / 1000,
-            y: Math.round(newY * 1000) / 1000,
-            width: Math.max(2, Math.round(newW * 1000) / 1000),
-            height: Math.max(2, Math.round(newH * 1000) / 1000),
+            width: Math.max(minSizePct, Math.round(newW * 1000) / 1000),
+            height: Math.max(minSizePct, Math.round(newH * 1000) / 1000),
           },
           dragFocusIndex
         );
@@ -499,25 +427,30 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   }, [isDraggingArrow, handleArrowPointerMove, handleArrowPointerUp]);
 
   // Dynamic frame dimensions based on target format preset
-  const baseFrameHeight = settings.exportFormat === 'height_490'
-    ? 490
-    : settings.exportFormat === 'height_450'
-      ? 450
-      : (settings.exportCustomHeight || 490);
-  const baseInnerMaxHeight = Math.max(100, baseFrameHeight - settings.padding * 2);
-
-  // High-fidelity physical layout zoom:
-  // Instead of scaling an already downsampled 204px bitmap buffer via GPU transforms (which produces mosaic blur/pixelation),
-  // we scale the physical layout dimensions of the container directly with `zoom`.
   const effectiveZoom = isExporting ? 1.0 : (zoom || 1.0);
-  const innerMaxHeight = Math.max(100, Math.round(baseInnerMaxHeight * effectiveZoom));
   const currentPadding = Math.round(settings.padding * effectiveZoom);
   const currentBorderRadius = Math.round(settings.borderRadius * effectiveZoom);
   const currentScreenshotRadius = Math.round((settings.screenshotRadius ?? 15) * effectiveZoom);
 
-  // Option 3: Cadrage direct sans bandes latérales artificielles
-  const curScreenH = innerMaxHeight;
-  const curScreenW = Math.round(curScreenH * imageNaturalRatio);
+  // Option 3: Cadrage direct sans bandes latérales artificielles (par hauteur ou par largeur)
+  let curScreenW: number;
+  let curScreenH: number;
+
+  if (settings.exportFormat === 'width_custom') {
+    const baseFrameWidth = Math.max(80, settings.exportCustomWidth || 300);
+    const baseInnerW = Math.max(40, baseFrameWidth - settings.padding * 2);
+    curScreenW = Math.max(40, Math.round(baseInnerW * effectiveZoom));
+    curScreenH = Math.max(40, Math.round(curScreenW / imageNaturalRatio));
+  } else {
+    const baseFrameHeight = settings.exportFormat === 'height_490'
+      ? 490
+      : settings.exportFormat === 'height_450'
+        ? 450
+        : (settings.exportCustomHeight || 490);
+    const baseInnerMaxHeight = Math.max(100, baseFrameHeight - settings.padding * 2);
+    curScreenH = Math.max(100, Math.round(baseInnerMaxHeight * effectiveZoom));
+    curScreenW = Math.round(curScreenH * imageNaturalRatio);
+  }
 
   // Frame width and height match the screenshot + padding on each side (Cadrage direct)
   const targetFrameWidth = Math.round(curScreenW + currentPadding * 2);
@@ -645,7 +578,56 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   const hasAnyFocusEnabled = allFocuses.some((f) => f.enabled);
   const hasAnyFocusCutout = allFocuses.some((f) => f.enabled && f.mode !== 'blur');
-  const hasAnyBlurZone = allFocuses.some((f) => f.enabled && f.mode === 'blur');
+  const hasAnyBlurBelowFocus = allFocuses.some(
+    (f) => f.enabled && f.mode === 'blur' && f.blurLayerOrder === 'below'
+  );
+  const hasAnyBlurAboveFocus = allFocuses.some(
+    (f) => f.enabled && f.mode === 'blur' && f.blurLayerOrder !== 'below'
+  );
+
+  const renderBlurOverlay = (f: FocusRect, idx: number, zClass: string) => {
+    const fExactX = (f.x / 100) * curScreenW;
+    const fExactY = (f.y / 100) * curScreenH;
+    const fExactW = (f.width / 100) * curScreenW;
+    const fExactH = (f.height / 100) * curScreenH;
+
+    let fRadius = 0;
+    if (f.shape === 'pill' || f.shape === 'circle') {
+      fRadius = Math.min(fExactW, fExactH) / 2;
+    } else if (f.shape === 'rectangle') {
+      fRadius = 0;
+    } else {
+      fRadius = Math.min(f.radius, fExactW / 2, fExactH / 2);
+    }
+
+    const blurAmountPx = f.blurAmount ?? 10;
+    const isCircle = f.shape === 'circle';
+    const zoneOpacity = f.blurOpacity ?? 1.0;
+
+    return (
+      <div
+        key={`selective-blur-${f.id || idx}`}
+        id={`blur-overlay-zone-${idx}`}
+        className={`absolute pointer-events-none overflow-hidden ${zClass} select-none`}
+        style={{
+          left: `${fExactX}px`,
+          top: `${fExactY}px`,
+          width: `${Math.max(1, fExactW)}px`,
+          height: `${Math.max(1, fExactH)}px`,
+          borderRadius: isCircle ? '50%' : `${fRadius}px`,
+          opacity: zoneOpacity,
+          backdropFilter: `blur(${blurAmountPx}px)`,
+          WebkitBackdropFilter: `blur(${blurAmountPx}px)`,
+          backgroundColor:
+            f.blurStyle === 'dark'
+              ? 'rgba(0, 0, 0, 0.35)'
+              : f.blurStyle === 'frost'
+              ? 'rgba(255, 255, 255, 0.30)'
+              : 'transparent',
+        }}
+      />
+    );
+  };
 
   return (
     <div className="flex flex-col items-center justify-center w-full">
@@ -759,8 +741,18 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   draggable={false}
                 />
 
-                {/* Layer 1.5: If background is blurred, render crisp unblurred cutout for Focus zones */}
-                {Boolean(settings.backgroundBlur && settings.backgroundBlur > 0 && hasAnyFocusCutout) && (
+                {/* Layer 1.2: Selective Local Blur Zones BELOW Focus (overwritten by crisp Focus cutout) */}
+                {hasAnyBlurBelowFocus &&
+                  allFocuses.map((f, idx) => {
+                    if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder !== 'below') return null;
+                    return renderBlurOverlay(f, idx, 'z-[4]');
+                  })}
+
+                {/* Layer 1.5: Crisp unblurred cutout for Focus zones (active when background blur or below-focus blur exists) */}
+                {Boolean(
+                  hasAnyFocusCutout &&
+                    ((settings.backgroundBlur && settings.backgroundBlur > 0) || hasAnyBlurBelowFocus)
+                ) && (
                   <>
                     <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
                       <defs>
@@ -807,7 +799,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                       </defs>
                     </svg>
                     <div
-                      className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-5"
+                      className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-[8]"
                       style={{
                         maskImage: `url(#focus-crisp-mask)`,
                         WebkitMaskImage: `url(#focus-crisp-mask)`,
@@ -817,9 +809,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         src={imageSrc}
                         alt=""
                         aria-hidden="true"
-                        className="w-full h-auto block select-none pointer-events-none object-contain"
+                        className="w-full h-full block select-none pointer-events-none object-cover"
                         style={{
-                          maxHeight: `${innerMaxHeight}px`,
+                          borderRadius: `${currentScreenshotRadius}px`,
+                          imageRendering: '-webkit-optimize-contrast',
                         }}
                         crossOrigin="anonymous"
                         draggable={false}
@@ -829,7 +822,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 )}
 
                 {/* Layer 2: Vector Dimming Overlay with Cutout Shapes (Evenodd rule, crisp at all zoom levels) */}
-                {hasAnyFocusCutout && settings.screenshotOpacity < 1.0 && (
+                {settings.screenshotOpacity < 1.0 && (
                   <svg
                     id="focus-dimming-svg"
                     className="absolute inset-0 w-full h-full pointer-events-none z-10"
@@ -844,51 +837,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </svg>
                 )}
 
-                {/* Layer 2.5: Selective Local Blur Zones (Confidentiality / Censure / Anonymisation) */}
-                {hasAnyBlurZone &&
+                {/* Layer 2.5: Selective Local Blur Zones ABOVE Focus (effective inside overlapping Focus zones) */}
+                {hasAnyBlurAboveFocus &&
                   allFocuses.map((f, idx) => {
-                    if (!f.enabled || f.mode !== 'blur') return null;
-                    const fExactX = (f.x / 100) * curScreenW;
-                    const fExactY = (f.y / 100) * curScreenH;
-                    const fExactW = (f.width / 100) * curScreenW;
-                    const fExactH = (f.height / 100) * curScreenH;
-
-                    let fRadius = 0;
-                    if (f.shape === 'pill' || f.shape === 'circle') {
-                      fRadius = Math.min(fExactW, fExactH) / 2;
-                    } else if (f.shape === 'rectangle') {
-                      fRadius = 0;
-                    } else {
-                      fRadius = Math.min(f.radius, fExactW / 2, fExactH / 2);
-                    }
-
-                    const blurAmountPx = f.blurAmount ?? 10;
-                    const isCircle = f.shape === 'circle';
-                    const zoneOpacity = f.blurOpacity ?? 1.0;
-
-                    return (
-                      <div
-                        key={`selective-blur-${f.id || idx}`}
-                        id={`blur-overlay-zone-${idx}`}
-                        className="absolute pointer-events-none overflow-hidden z-15 select-none"
-                        style={{
-                          left: `${fExactX}px`,
-                          top: `${fExactY}px`,
-                          width: `${Math.max(1, fExactW)}px`,
-                          height: `${Math.max(1, fExactH)}px`,
-                          borderRadius: isCircle ? '50%' : `${fRadius}px`,
-                          opacity: zoneOpacity,
-                          backdropFilter: `blur(${blurAmountPx}px)`,
-                          WebkitBackdropFilter: `blur(${blurAmountPx}px)`,
-                          backgroundColor:
-                            f.blurStyle === 'dark'
-                              ? 'rgba(0, 0, 0, 0.35)'
-                              : f.blurStyle === 'frost'
-                              ? 'rgba(255, 255, 255, 0.30)'
-                              : 'transparent',
-                        }}
-                      />
-                    );
+                    if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder === 'below') return null;
+                    return renderBlurOverlay(f, idx, 'z-15');
                   })}
               </div>
 
@@ -1014,7 +967,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                       }
                     }}
                     className={`absolute group touch-none select-none box-border transition-[box-shadow,background-color] duration-75 ${
-                      isZoneHovered || isSelectedZone ? 'z-25' : 'z-20'
+                      isZoneHovered || isSelectedZone
+                        ? 'z-[26]'
+                        : isBlur
+                        ? f.blurLayerOrder === 'below'
+                          ? 'z-[18]'
+                          : 'z-[23]'
+                        : 'z-[21]'
                     } ${
                       isSpacePressed || isHandToolActive
                         ? 'pointer-events-none'
@@ -1085,12 +1044,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     }}
                     onPointerDown={(e) => handlePointerDown(e, 'move', idx)}
                   >
-                    {/* Illustrator-style Smart Object Hover Tag */}
-                    {showHoverFeedback && (
+                    {/* Illustrator-style Smart Object Hover Tag (hidden on blur zones) */}
+                    {showHoverFeedback && !isBlur && (
                       <div
                         className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none px-2 py-0.5 rounded-md shadow-md border border-white/40 text-[10px] font-semibold text-white whitespace-nowrap flex items-center gap-1.5 ${
                           showTagBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
-                        } ${isBlur ? 'bg-sky-600' : 'bg-blue-600'}`}
+                        } bg-blue-600`}
                       >
                         <span>{isBlur ? '💧' : '🎯'}</span>
                         <span>{f.name || `Zone ${idx + 1}`}</span>
@@ -1366,21 +1325,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Info indicator under preview matching theme */}
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-slate-400">
-        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-        <span>
-          Screen : <strong className="font-mono text-slate-600 font-semibold">{curScreenW} px × {curScreenH} px</strong>
-          {' | '}Focus ({activeFocus.name || `Zone ${activeFocusIndex + 1}`}) : <strong className="font-mono text-emerald-600 font-semibold">{activeFocusWPx} px × {activeFocusHPx} px</strong>
-          {' | '}Zones : <strong className="font-mono text-blue-600 font-semibold">{allFocuses.filter(f => f.enabled).length}/{allFocuses.length}</strong>
-          {arrows && arrows.length > 0 && (
-            <>
-              {' | '}Flèches : <strong className="font-mono text-rose-600 font-semibold">{arrows.filter(a => a.enabled).length}/{arrows.length}</strong>
-            </>
-          )}
-        </span>
       </div>
     </div>
   );

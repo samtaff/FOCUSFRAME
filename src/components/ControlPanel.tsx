@@ -234,11 +234,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           id="btn-reset-settings"
           type="button"
           onClick={onReset}
-          className="macos-btn-white px-3 py-1.5 text-xs text-slate-700 flex items-center gap-1.5 font-medium cursor-pointer"
-          title="Réinitialiser les réglages par défaut"
+          className="macos-btn-white px-3 py-1.5 text-xs text-rose-700 hover:text-rose-800 flex items-center gap-1.5 font-semibold cursor-pointer"
+          title="Tout réinitialiser (capture, zones, flèches, repères, vue et réglages)"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Réinitialiser</span>
+          <span className="hidden sm:inline">Tout réinitialiser</span>
         </button>
       </div>
 
@@ -983,7 +983,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                       <button
                         type="button"
                         id="btn-add-blur-zone"
-                        onClick={onAddBlurZone}
+                        onClick={() => onAddBlurZone()}
                         className="px-2 py-0.5 text-[11px] font-medium bg-sky-600 hover:bg-sky-700 text-white rounded-md flex items-center gap-1 transition-all cursor-pointer shadow-2xs active:scale-95"
                       >
                         <Droplet className="w-3 h-3" />
@@ -1082,21 +1082,16 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     type="button"
                     id="zone-mode-blur"
                     onClick={() => {
-                      const hasOtherFocusZones = allFocuses.some(
-                        (f, idx) => idx !== currentActiveFocusIndex && f.enabled && f.mode !== 'blur'
-                      );
                       updateActiveFocus({
                         mode: 'blur',
                         blurAmount: focus.blurAmount || 10,
                         blurOpacity: focus.blurOpacity ?? 1.0,
                         blurStyle: focus.blurStyle || 'gaussian',
+                        blurLayerOrder: focus.blurLayerOrder || 'above',
                         name: focus.name?.replace('Zone Focus', 'Zone Flou') || 'Zone Flou',
                         showBorder: false,
                         borderColor: '#0284c7',
                       });
-                      if (!hasOtherFocusZones && settings.screenshotOpacity < 1.0) {
-                        onUpdateSettings({ screenshotOpacity: 1.0 });
-                      }
                     }}
                     className={`py-2 px-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-all flex items-center justify-center gap-2 ${
                       focus.mode === 'blur'
@@ -1231,6 +1226,56 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                             {opPreset.label}
                           </button>
                         ))}
+                      </div>
+                    </div>
+
+                    {/* Superposition avec la zone focus */}
+                    <div className="pt-1.5 space-y-1">
+                      <div className="flex justify-between items-center text-[10px] text-slate-500 uppercase tracking-wider">
+                        <span className="font-semibold">Position vs Focus :</span>
+                        <span className="font-mono font-bold text-sky-700 normal-case">
+                          {focus.blurLayerOrder === 'below' ? 'Inactif dans le focus' : 'Actif dans le focus'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          id="blur-layer-above"
+                          onClick={() => updateActiveFocus({ blurLayerOrder: 'above' })}
+                          className={`py-1.5 px-2 rounded-md border text-left transition-all cursor-pointer ${
+                            focus.blurLayerOrder !== 'below'
+                              ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                              : 'bg-white/80 text-slate-700 border-black/10 hover:bg-white'
+                          }`}
+                        >
+                          <div className="text-[10.5px] font-semibold">Au-dessus du focus</div>
+                          <div
+                            className={`text-[9px] ${
+                              focus.blurLayerOrder !== 'below' ? 'text-sky-100' : 'text-slate-500'
+                            }`}
+                          >
+                            Flou effectif dans le focus
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          id="blur-layer-below"
+                          onClick={() => updateActiveFocus({ blurLayerOrder: 'below' })}
+                          className={`py-1.5 px-2 rounded-md border text-left transition-all cursor-pointer ${
+                            focus.blurLayerOrder === 'below'
+                              ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                              : 'bg-white/80 text-slate-700 border-black/10 hover:bg-white'
+                          }`}
+                        >
+                          <div className="text-[10.5px] font-semibold">En dessous du focus</div>
+                          <div
+                            className={`text-[9px] ${
+                              focus.blurLayerOrder === 'below' ? 'text-slate-300' : 'text-slate-500'
+                            }`}
+                          >
+                            Focus reste net par-dessus
+                          </div>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -2024,8 +2069,56 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               </div>
             </div>
           ) : (
-            <div className="text-center py-4 px-3 macos-card text-xs text-slate-500">
-              Activez le commutateur pour délimiter une zone nette à 100% d'opacité.
+            <div className="space-y-3 p-4 macos-card rounded-xl">
+              <p className="text-center text-xs text-slate-500">
+                Aucune zone focus active. Activez le commutateur pour délimiter une zone nette, ou réglez directement l'opacité globale ci-dessous.
+              </p>
+
+              <div className="pt-2 border-t border-black/[0.06] space-y-2">
+                <div className="macos-segmented p-1 grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ dimmingType: 'dark' })}
+                    className={`py-1.5 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+                      settings.dimmingType !== 'light'
+                        ? 'macos-segmented-item-active text-slate-900'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-black inline-block shadow-2xs" />
+                    <span>Sombre</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ dimmingType: 'light' })}
+                    className={`py-1.5 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+                      settings.dimmingType === 'light'
+                        ? 'macos-segmented-item-active text-slate-900'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-white border border-black/20 inline-block shadow-2xs" />
+                    <span>Clair</span>
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-700 font-medium">Opacité de la capture</span>
+                    <span className="text-slate-500 font-mono text-[11px]">{Math.round(settings.screenshotOpacity * 100)}%</span>
+                  </div>
+                  <input
+                    id="slider-screenshot-opacity-no-focus"
+                    type="range"
+                    min="0.05"
+                    max="1.0"
+                    step="0.05"
+                    value={settings.screenshotOpacity}
+                    onChange={(e) => onUpdateSettings({ screenshotOpacity: Number(e.target.value) })}
+                    className="macos-slider"
+                  />
+                </div>
+              </div>
             </div>
           )}
             </>
@@ -2285,28 +2378,37 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             </div>
           </div>
 
-          {openSections.export && (
+          {openSections.export && (() => {
+            const exportW1x = (screenDimensions?.width || 204) + (settings.padding || 0) * 2;
+            const exportH1x = (screenDimensions?.height || 466) + (settings.padding || 0) * 2;
+            const scaleFactor = settings.exportScale || 1;
+            const finalExportW = Math.round(exportW1x * scaleFactor);
+            const finalExportH = Math.round(exportH1x * scaleFactor);
+            const customWidthValue = settings.exportCustomWidth || 300;
+
+            return (
             <div className="space-y-3.5">
               {/* Options de format homotétique */}
               <div className="space-y-2 macos-card p-3 rounded-xl">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <Scaling className="w-3.5 h-3.5 text-slate-800" />
                 <span>Format de sortie (Homothétique)</span>
               </div>
-              <span className="text-[10.5px] font-mono font-bold text-slate-800 bg-white/90 px-2 py-0.5 rounded-md border border-black/10">
-                {settings.exportFormat === 'height_490' && 'Standard (490 px max)'}
-                {settings.exportFormat === 'height_450' && 'Compact (450 px max)'}
-                {settings.exportFormat === 'custom' && `Sur mesure (H: ${settings.exportCustomHeight} px)`}
+              <span className="text-[10.5px] font-mono font-bold text-slate-800 bg-white/90 px-2 py-0.5 rounded-md border border-black/10 shrink-0">
+                {settings.exportFormat === 'height_490' && 'H: 490 px'}
+                {settings.exportFormat === 'height_450' && 'H: 450 px'}
+                {settings.exportFormat === 'custom' && `H: ${settings.exportCustomHeight} px`}
+                {settings.exportFormat === 'width_custom' && `L: ${customWidthValue} px`}
               </span>
             </div>
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Conserve strictement les proportions de votre capture d'écran tout en calibrant la hauteur sur un standard de <strong>490 px max</strong> (ou 450 px / sur mesure).
+              Conserve strictement les proportions de votre capture en fixant soit la <strong>hauteur</strong>, soit la <strong>largeur</strong> finale du cadre.
             </p>
 
-            {/* Presets Grid - Standard 490px max, Compact 450px, and Custom */}
-            <div className="grid grid-cols-3 gap-1.5 pt-1">
+            {/* Presets Grid - 2x2: Standard 490px H, Compact 450px H, Hauteur libre, Largeur libre */}
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
               <button
                 type="button"
                 id="btn-format-490"
@@ -2318,7 +2420,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">490 px</span>
+                  <span className="text-xs font-semibold">490 px (H)</span>
                   <span className={`text-[8.5px] px-1 py-0.2 rounded font-medium ${
                     settings.exportFormat === 'height_490' ? 'bg-white/20 text-white' : 'bg-black/5 text-slate-600'
                   }`}>
@@ -2328,7 +2430,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 <div className={`text-[9.5px] mt-0.5 line-clamp-1 ${
                   settings.exportFormat === 'height_490' ? 'text-slate-300' : 'text-slate-400'
                 }`}>
-                  Standard
+                  Hauteur standard
                 </div>
               </button>
 
@@ -2343,7 +2445,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">450 px</span>
+                  <span className="text-xs font-semibold">450 px (H)</span>
                   <span className={`text-[8.5px] px-1 py-0.2 rounded font-medium ${
                     settings.exportFormat === 'height_450' ? 'bg-white/20 text-white' : 'bg-black/5 text-slate-600'
                   }`}>
@@ -2353,7 +2455,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 <div className={`text-[9.5px] mt-0.5 line-clamp-1 ${
                   settings.exportFormat === 'height_450' ? 'text-slate-300' : 'text-slate-400'
                 }`}>
-                  Compact
+                  Hauteur compacte
                 </div>
               </button>
 
@@ -2368,7 +2470,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">Libre</span>
+                  <span className="text-xs font-semibold">Hauteur libre</span>
                   <span className={`text-[8.5px] px-1 py-0.2 rounded font-medium ${
                     settings.exportFormat === 'custom' ? 'bg-white/20 text-white' : 'bg-black/5 text-slate-600'
                   }`}>
@@ -2378,7 +2480,32 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 <div className={`text-[9.5px] mt-0.5 line-clamp-1 ${
                   settings.exportFormat === 'custom' ? 'text-slate-300' : 'text-slate-400'
                 }`}>
-                  Sur mesure
+                  Fixer la hauteur
+                </div>
+              </button>
+
+              <button
+                type="button"
+                id="btn-format-width-custom"
+                onClick={() => onUpdateSettings({ exportFormat: 'width_custom' })}
+                className={`p-2 rounded-lg border text-left cursor-pointer transition-all ${
+                  settings.exportFormat === 'width_custom'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white/90 text-slate-700 border-black/10 hover:bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">Largeur libre</span>
+                  <span className={`text-[8.5px] px-1 py-0.2 rounded font-medium ${
+                    settings.exportFormat === 'width_custom' ? 'bg-white/20 text-white' : 'bg-black/5 text-slate-600'
+                  }`}>
+                    {customWidthValue}px
+                  </span>
+                </div>
+                <div className={`text-[9.5px] mt-0.5 line-clamp-1 ${
+                  settings.exportFormat === 'width_custom' ? 'text-slate-300' : 'text-slate-400'
+                }`}>
+                  Fixer la largeur
                 </div>
               </button>
             </div>
@@ -2393,7 +2520,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                       id="input-custom-height"
                       type="number"
                       min="100"
-                      max="3000"
+                      max="4000"
                       step="10"
                       value={settings.exportCustomHeight}
                       onChange={(e) => onUpdateSettings({ exportCustomHeight: Math.max(100, Math.min(4000, Number(e.target.value) || 490)) })}
@@ -2421,6 +2548,53 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Custom Width Slider & Input when 'width_custom' is active */}
+            {settings.exportFormat === 'width_custom' && (
+              <div className="mt-2.5 pt-2.5 border-t border-black/[0.06] space-y-2">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-slate-700 font-medium">Largeur cible personnalisée :</span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="input-custom-width"
+                      type="number"
+                      min="80"
+                      max="4000"
+                      step="10"
+                      value={customWidthValue}
+                      onChange={(e) => onUpdateSettings({ exportCustomWidth: Math.max(80, Math.min(4000, Number(e.target.value) || 300)) })}
+                      className="w-18 px-2 py-0.5 text-xs font-mono font-bold text-center macos-input"
+                    />
+                    <span className="text-xs text-slate-500 font-mono">px</span>
+                  </div>
+                </div>
+                <input
+                  id="slider-custom-width"
+                  type="range"
+                  min="120"
+                  max="2160"
+                  step="10"
+                  value={Math.min(2160, Math.max(120, customWidthValue))}
+                  onChange={(e) => onUpdateSettings({ exportCustomWidth: Number(e.target.value) })}
+                  className="macos-slider"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                  <button type="button" onClick={() => onUpdateSettings({ exportCustomWidth: 250 })} className="hover:text-slate-700 cursor-pointer">250 px</button>
+                  <button type="button" onClick={() => onUpdateSettings({ exportCustomWidth: 300 })} className="hover:text-slate-700 cursor-pointer">300 px</button>
+                  <button type="button" onClick={() => onUpdateSettings({ exportCustomWidth: 500 })} className="hover:text-slate-700 cursor-pointer">500 px</button>
+                  <button type="button" onClick={() => onUpdateSettings({ exportCustomWidth: 1080 })} className="hover:text-slate-700 cursor-pointer">1080 px</button>
+                  <button type="button" onClick={() => onUpdateSettings({ exportCustomWidth: 1920 })} className="hover:text-slate-700 cursor-pointer">1920 px</button>
+                </div>
+              </div>
+            )}
+
+            {/* Live calculated final export pixel readout */}
+            <div className="mt-1 pt-2 border-t border-black/[0.06] flex items-center justify-between text-[11px]">
+              <span className="text-slate-500">Dimension finale ({scaleFactor}x) :</span>
+              <span className="font-mono font-bold text-slate-800">
+                {finalExportW} × {finalExportH} px
+              </span>
+            </div>
           </div>
 
           {/* Nom du média à l'export */}
@@ -2551,7 +2725,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             Proportions 100% préservées • Canal Alpha transparent garanti
           </p>
             </div>
-          )}
+            );
+          })()}
         </section>
       </div>
     </div>

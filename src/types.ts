@@ -10,6 +10,8 @@ export type ZoneMode = 'focus' | 'blur';
 
 export type BlurStyle = 'gaussian' | 'frost' | 'dark';
 
+export type BlurLayerOrder = 'above' | 'below';
+
 export interface CustomShadowSettings {
   enabled: boolean;
   color: string; // default: '#000000'
@@ -27,6 +29,7 @@ export interface FocusRect {
   blurAmount?: number; // in px, default: 10 (range 2 - 30)
   blurOpacity?: number; // 0.05 to 1.0 (5% to 100%, default: 1.0)
   blurStyle?: BlurStyle; // 'gaussian' | 'frost' | 'dark'
+  blurLayerOrder?: BlurLayerOrder; // 'above' (active inside focus) | 'below' (focus stays sharp on top)
   shape?: FocusShape; // 'rounded' | 'pill' | 'circle' | 'rectangle'
   x: number; // percentage (supports negative and > 100 for overflow)
   y: number; // percentage
@@ -43,7 +46,7 @@ export interface FocusRect {
   showHandles?: boolean;
 }
 
-export type ExportFormatPreset = 'height_490' | 'height_450' | 'custom';
+export type ExportFormatPreset = 'height_490' | 'height_450' | 'custom' | 'width_custom';
 
 export interface ArrowAnnotation {
   id: string;
@@ -84,6 +87,7 @@ export interface FrameSettings {
   exportScale: number; // 1, 2, 3, 4
   exportFormat: ExportFormatPreset;
   exportCustomHeight: number; // in px (e.g. 450, 800, 1080)
+  exportCustomWidth: number; // in px (e.g. 300, 600, 1080)
   exportFileName?: string;
   showWatermark?: boolean;
 }

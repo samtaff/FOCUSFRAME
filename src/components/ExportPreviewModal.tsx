@@ -77,7 +77,7 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, settings.exportScale, settings.exportFormat, settings.exportCustomHeight, settings.padding, generatePreviewDataUrl]);
+  }, [isOpen, settings.exportScale, settings.exportFormat, settings.exportCustomHeight, settings.exportCustomWidth, settings.padding, generatePreviewDataUrl]);
 
   // Handle escape key
   useEffect(() => {

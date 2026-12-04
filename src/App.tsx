@@ -16,8 +16,6 @@ import {
   ShieldCheck,
   CheckCircle2,
   AlertCircle,
-  ZoomIn,
-  ZoomOut,
   RotateCcw,
   Ruler,
   Rows,
@@ -25,7 +23,6 @@ import {
   Trash2,
   Hand,
   Eye,
-  SquareDashed,
   ArrowRight,
   ArrowLeft,
   ArrowUp,
@@ -33,6 +30,8 @@ import {
   MousePointer,
   Square,
   Smartphone,
+  Plus,
+  Minus,
 } from 'lucide-react';
 
 const INITIAL_FOCUS_1: FocusRect = {
@@ -80,6 +79,7 @@ const DEFAULT_SETTINGS: FrameSettings = {
   exportScale: 1,
   exportFormat: 'height_490',
   exportCustomHeight: 490,
+  exportCustomWidth: 300,
   exportFileName: 'focusframe-export',
 };
 
@@ -179,6 +179,25 @@ function createLinearGradientFromCss(
   }
 }
 
+interface EditorSnapshot {
+  settings: FrameSettings;
+  currentImageSrc: string;
+  guides: GuideLine[];
+  selectedObject: { kind: 'zone' | 'arrow'; index: number } | null;
+}
+
+const cloneEditorSnapshot = (snap: EditorSnapshot): EditorSnapshot => ({
+  settings: JSON.parse(JSON.stringify(snap.settings)),
+  currentImageSrc: snap.currentImageSrc,
+  guides: snap.guides.map((g) => ({ ...g })),
+  selectedObject: snap.selectedObject ? { ...snap.selectedObject } : null,
+});
+
+const areCoreSnapshotsEqual = (a: EditorSnapshot, b: EditorSnapshot): boolean =>
+  a.currentImageSrc === b.currentImageSrc &&
+  JSON.stringify(a.guides) === JSON.stringify(b.guides) &&
+  JSON.stringify(a.settings) === JSON.stringify(b.settings);
+
 export default function App() {
   const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
   const [currentImageSrc, setCurrentImageSrc] = useState<string>(SAMPLE_IMAGES[0].dataUrl);
@@ -225,6 +244,76 @@ export default function App() {
   const [selectedObject, setSelectedObject] = useState<
     { kind: 'zone' | 'arrow'; index: number } | null
   >(null);
+
+  // Undo / Redo history stack (coalesces continuous pointer/slider drags into single steps)
+  const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
+  const selectedObjectRef = useRef<{ kind: 'zone' | 'arrow'; index: number } | null>(selectedObject);
+  selectedObjectRef.current = selectedObject;
+
+  const lastStableSnapshotRef = useRef<EditorSnapshot>(
+    cloneEditorSnapshot({
+      settings: DEFAULT_SETTINGS,
+      currentImageSrc: SAMPLE_IMAGES[0].dataUrl,
+      guides: [],
+      selectedObject: null,
+    })
+  );
+  const isApplyingHistoryRef = useRef<boolean>(false);
+  const gestureActiveRef = useRef<boolean>(false);
+  const gestureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushHistoryGesture = useCallback(() => {
+    if (gestureTimerRef.current) {
+      clearTimeout(gestureTimerRef.current);
+      gestureTimerRef.current = null;
+    }
+    gestureActiveRef.current = false;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (gestureTimerRef.current) {
+        clearTimeout(gestureTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const currentSnap = cloneEditorSnapshot({
+      settings,
+      currentImageSrc,
+      guides,
+      selectedObject: selectedObjectRef.current,
+    });
+
+    if (isApplyingHistoryRef.current) {
+      isApplyingHistoryRef.current = false;
+      lastStableSnapshotRef.current = currentSnap;
+      return;
+    }
+
+    const prevSnap = lastStableSnapshotRef.current;
+    if (areCoreSnapshotsEqual(prevSnap, currentSnap)) {
+      return;
+    }
+
+    if (!gestureActiveRef.current) {
+      setHistoryPast((prev) => [...prev.slice(-49), prevSnap]);
+      setHistoryFuture([]);
+      gestureActiveRef.current = true;
+    }
+
+    if (gestureTimerRef.current) {
+      clearTimeout(gestureTimerRef.current);
+    }
+    gestureTimerRef.current = setTimeout(() => {
+      gestureActiveRef.current = false;
+      gestureTimerRef.current = null;
+    }, 450);
+
+    lastStableSnapshotRef.current = currentSnap;
+  }, [settings, currentImageSrc, guides]);
 
   const handleToggleSection = useCallback((sectionKey: ControlSectionKey) => {
     setOpenSections((prev) => ({
@@ -390,6 +479,7 @@ export default function App() {
   };
 
   const handleAddHorizontalGuide = () => {
+    flushHistoryGesture();
     const newGuide: GuideLine = {
       id: 'guide-' + Date.now(),
       orientation: 'horizontal',
@@ -400,6 +490,7 @@ export default function App() {
   };
 
   const handleAddVerticalGuide = () => {
+    flushHistoryGesture();
     const newGuide: GuideLine = {
       id: 'guide-' + Date.now(),
       orientation: 'vertical',
@@ -410,6 +501,7 @@ export default function App() {
   };
 
   const handleClearGuides = () => {
+    flushHistoryGesture();
     setGuides([]);
     showToast('Tous les repères ont été effacés', 'info');
   };
@@ -614,7 +706,8 @@ export default function App() {
     openMenuSection('focus');
   };
 
-  const handleAddFocusZone = () => {
+  const handleAddFocusZone = (presetShape: 'pill-h' | 'pill-v' | 'circle' = 'pill-h') => {
+    flushHistoryGesture();
     const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
     const nextIdx = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
     setSelectedObject({ kind: 'zone', index: nextIdx });
@@ -624,23 +717,41 @@ export default function App() {
       const newZoneNumber = curFocuses.length + 1;
       const screenW = screenDimensions.width || 194;
       const screenH = screenDimensions.height || 466;
-
-      // Create a default Pilule Horizontale 42px zone
-      const pillHeightPct = (42 / screenH) * 100;
-      const pillWidthPct = ((screenW + 10) / screenW) * 100;
-      const pillXPct = (-5 / screenW) * 100;
       const offsetTop = Math.min(75, 20 + (curFocuses.length % 4) * 16);
+
+      let zoneShape: FocusRect['shape'] = 'pill';
+      let widthPct = ((screenW + 10) / screenW) * 100;
+      let heightPct = (42 / screenH) * 100;
+      let xPct = (-5 / screenW) * 100;
+      let yPct = offsetTop;
+      let margin = 0;
+
+      if (presetShape === 'pill-v') {
+        zoneShape = 'pill';
+        widthPct = (35 / screenW) * 100;
+        heightPct = (128 / screenH) * 100;
+        xPct = ((screenW - 35) / 2 / screenW) * 100;
+        yPct = Math.min(70, Math.max(8, ((screenH - 128) / 2 / screenH) * 100 + (curFocuses.length % 3) * 6));
+        margin = 5;
+      } else if (presetShape === 'circle') {
+        zoneShape = 'circle';
+        widthPct = (60 / screenW) * 100;
+        heightPct = (60 / screenH) * 100;
+        xPct = ((screenW - 60) / 2 / screenW) * 100;
+        yPct = offsetTop;
+        margin = 0;
+      }
 
       const newZone: FocusRect = {
         id: 'focus-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
         name: `Zone ${newZoneNumber}`,
         enabled: true,
-        shape: 'pill',
-        x: Math.round(pillXPct * 10) / 10,
-        y: Math.round(offsetTop * 10) / 10,
-        width: Math.round(pillWidthPct * 10) / 10,
-        height: Math.round(pillHeightPct * 10) / 10,
-        margin: 0,
+        shape: zoneShape,
+        x: Math.round(xPct * 10) / 10,
+        y: Math.round(yPct * 10) / 10,
+        width: Math.round(widthPct * 10) / 10,
+        height: Math.round(heightPct * 10) / 10,
+        margin,
         radius: 999,
         showBorder: true,
         borderColor: '#cc0000',
@@ -662,7 +773,8 @@ export default function App() {
     showToast('Nouvelle zone de focus ajoutée !', 'success');
   };
 
-  const handleAddBlurZone = () => {
+  const handleAddBlurZone = (placement?: 'above' | 'below') => {
+    flushHistoryGesture();
     const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
     const nextIdx = rawList.length === 1 && !rawList[0].enabled ? 0 : rawList.length;
     setSelectedObject({ kind: 'zone', index: nextIdx });
@@ -673,13 +785,44 @@ export default function App() {
       const screenW = screenDimensions.width || 204;
       const screenH = screenDimensions.height || 490;
 
-      // Default blur area: horizontal pill / rounded rect across text or metrics
-      const blurW = Math.min(screenW * 0.75, 140);
-      const blurH = Math.min(screenH * 0.15, 36);
+      // Default blur area: horizontal rounded strip placed cleanly above or below the focus zone
+      const blurW = Math.min(screenW * 0.86, Math.max(140, screenW - 16));
+      const blurH = Math.min(screenH * 0.12, 38);
       const blurWPct = (blurW / screenW) * 100;
       const blurHPct = (blurH / screenH) * 100;
       const newXPct = ((screenW - blurW) / 2 / screenW) * 100;
-      const offsetTop = Math.min(75, 25 + (curFocuses.length % 4) * 16);
+
+      const activeCandidate = curFocuses[prev.activeFocusIndex ?? 0];
+      const refFocus =
+        activeCandidate && activeCandidate.enabled && activeCandidate.mode !== 'blur'
+          ? activeCandidate
+          : curFocuses.find((f) => f.enabled && f.mode !== 'blur');
+
+      let offsetTop = Math.min(75, 25 + (curFocuses.length % 4) * 16);
+      if (refFocus) {
+        const aboveY = Math.max(2, refFocus.y - blurHPct - 3);
+        const belowY = Math.min(98 - blurHPct, refFocus.y + refFocus.height + 3);
+        const refCenterY = refFocus.y + refFocus.height / 2;
+        const hasBlurAbove = curFocuses.some(
+          (f) => f.enabled && f.mode === 'blur' && f.y + f.height / 2 < refCenterY
+        );
+        const hasBlurBelow = curFocuses.some(
+          (f) => f.enabled && f.mode === 'blur' && f.y + f.height / 2 >= refCenterY
+        );
+
+        if (placement === 'above') {
+          offsetTop = aboveY;
+        } else if (placement === 'below') {
+          offsetTop = belowY;
+        } else if (!hasBlurAbove && refFocus.y >= blurHPct + 4) {
+          offsetTop = aboveY;
+        } else if (!hasBlurBelow && refFocus.y + refFocus.height + blurHPct + 4 <= 98) {
+          offsetTop = belowY;
+        } else {
+          const existingBlurs = curFocuses.filter((f) => f.enabled && f.mode === 'blur').length;
+          offsetTop = existingBlurs % 2 === 0 ? aboveY : belowY;
+        }
+      }
 
       const newZone: FocusRect = {
         id: 'blur-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
@@ -687,7 +830,9 @@ export default function App() {
         enabled: true,
         mode: 'blur',
         blurAmount: 10,
+        blurOpacity: 1.0,
         blurStyle: 'gaussian',
+        blurLayerOrder: 'above',
         shape: 'rounded',
         x: Math.round(newXPct * 10) / 10,
         y: Math.round(offsetTop * 10) / 10,
@@ -716,6 +861,7 @@ export default function App() {
   };
 
   const handleRemoveFocusZone = (indexToRemove: number) => {
+    flushHistoryGesture();
     setSelectedObject((prev) => {
       if (!prev || prev.kind !== 'zone') return prev;
       if (prev.index === indexToRemove) return null;
@@ -747,6 +893,7 @@ export default function App() {
   };
 
   const handleDuplicateFocusZone = (indexToDup: number) => {
+    flushHistoryGesture();
     const rawList = settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
     setSelectedObject({ kind: 'zone', index: rawList.length });
     setSettings((prev) => {
@@ -773,6 +920,7 @@ export default function App() {
 
   // Arrow Annotations Handlers
   const handleAddArrow = (presetAngle?: number) => {
+    flushHistoryGesture();
     setSelectedObject({ kind: 'arrow', index: (settings.arrows || []).length });
     setSettings((prev) => {
       const curArrows = prev.arrows ? [...prev.arrows] : [];
@@ -881,6 +1029,7 @@ export default function App() {
   };
 
   const handleRemoveArrow = (indexToRemove: number) => {
+    flushHistoryGesture();
     setSelectedObject((prev) => {
       if (!prev || prev.kind !== 'arrow') return prev;
       if (prev.index === indexToRemove) return null;
@@ -910,6 +1059,7 @@ export default function App() {
   };
 
   const handleDuplicateArrow = (indexToDup: number) => {
+    flushHistoryGesture();
     setSelectedObject({ kind: 'arrow', index: (settings.arrows || []).length });
     setSettings((prev) => {
       const curArrows = prev.arrows ? [...prev.arrows] : [];
@@ -986,7 +1136,72 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleDeleteKeyDown);
   });
 
+  const canUndo = historyPast.length > 0;
+  const canRedo = historyFuture.length > 0;
+
+  const handleUndo = useCallback(() => {
+    if (historyPast.length === 0) return;
+    flushHistoryGesture();
+    const targetSnap = historyPast[historyPast.length - 1];
+    const currentSnap = cloneEditorSnapshot(lastStableSnapshotRef.current);
+
+    isApplyingHistoryRef.current = true;
+    setHistoryPast((prev) => prev.slice(0, -1));
+    setHistoryFuture((prev) => [...prev.slice(-49), currentSnap]);
+    setSettings(targetSnap.settings);
+    setCurrentImageSrc(targetSnap.currentImageSrc);
+    setGuides(targetSnap.guides);
+    setSelectedObject(targetSnap.selectedObject);
+    showToast('Dernière action annulée', 'info');
+  }, [historyPast, flushHistoryGesture]);
+
+  const handleRedo = useCallback(() => {
+    if (historyFuture.length === 0) return;
+    flushHistoryGesture();
+    const targetSnap = historyFuture[historyFuture.length - 1];
+    const currentSnap = cloneEditorSnapshot(lastStableSnapshotRef.current);
+
+    isApplyingHistoryRef.current = true;
+    setHistoryFuture((prev) => prev.slice(0, -1));
+    setHistoryPast((prev) => [...prev.slice(-49), currentSnap]);
+    setSettings(targetSnap.settings);
+    setCurrentImageSrc(targetSnap.currentImageSrc);
+    setGuides(targetSnap.guides);
+    setSelectedObject(targetSnap.selectedObject);
+    showToast('Action rétablie', 'info');
+  }, [historyFuture, flushHistoryGesture]);
+
+  // Photoshop-style Undo (Ctrl/Cmd+Z or Ctrl/Cmd+Alt+Z) & Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y) keyboard shortcuts
+  useEffect(() => {
+    const handleHistoryKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (isExporting || isPreviewModalOpen) return;
+
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        if (canUndo) handleUndo();
+      } else if (!e.altKey && ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey))) {
+        e.preventDefault();
+        if (canRedo) handleRedo();
+      }
+    };
+
+    window.addEventListener('keydown', handleHistoryKeyDown);
+    return () => window.removeEventListener('keydown', handleHistoryKeyDown);
+  }, [isExporting, isPreviewModalOpen, canUndo, canRedo, handleUndo, handleRedo]);
+
   const handleImportImage = (file: File) => {
+    flushHistoryGesture();
     const isImage = file.type.startsWith('image/') || file.name.toLowerCase().endsWith('.svg');
     if (!isImage) {
       showToast('Veuillez sélectionner un fichier image valide (PNG, JPG, SVG, WebP...).', 'error');
@@ -1039,6 +1254,7 @@ export default function App() {
   };
 
   const handleSelectSample = (sampleId: string) => {
+    flushHistoryGesture();
     const sample = SAMPLE_IMAGES.find((s) => s.id === sampleId);
     if (sample) {
       setCurrentImageSrc(sample.dataUrl);
@@ -1047,8 +1263,19 @@ export default function App() {
   };
 
   const handleReset = () => {
-    setSettings(DEFAULT_SETTINGS);
-    showToast('Paramètres réinitialisés par défaut.', 'info');
+    flushHistoryGesture();
+    setSettings(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)));
+    setCurrentImageSrc(SAMPLE_IMAGES[0].dataUrl);
+    setGuides([]);
+    setSelectedObject(null);
+    setZoom(1.0);
+    setPan({ x: 0, y: 0 });
+    setShowHandles(true);
+    setShowRulers(true);
+    setIsHandToolActive(false);
+    setPreviewWidthPx(null);
+    setControlsWidthPx(null);
+    showToast('Tout a été réinitialisé (Ctrl+Z pour annuler).', 'info');
   };
 
   // Drag & drop whole page support
@@ -1075,21 +1302,34 @@ export default function App() {
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
-        // Target total height based on format preset
-        const targetTotalH = settings.exportFormat === 'height_490'
-          ? 490
-          : settings.exportFormat === 'height_450'
-            ? 450
-            : (settings.exportCustomHeight || 490);
-
         const padBase = settings.padding || 0;
-        const innerHBase = Math.max(50, targetTotalH - padBase * 2);
         const imgAspect = (img.naturalWidth && img.naturalHeight)
           ? (img.naturalWidth / img.naturalHeight)
           : (204 / 490);
-        const innerWBase = Math.round(innerHBase * imgAspect);
-        const totalBaseW = innerWBase + padBase * 2;
-        const totalBaseH = targetTotalH;
+
+        let innerWBase: number;
+        let innerHBase: number;
+        let totalBaseW: number;
+        let totalBaseH: number;
+
+        if (settings.exportFormat === 'width_custom') {
+          const targetTotalW = Math.max(80, settings.exportCustomWidth || 300);
+          innerWBase = Math.max(40, targetTotalW - padBase * 2);
+          innerHBase = Math.max(40, Math.round(innerWBase / imgAspect));
+          totalBaseW = innerWBase + padBase * 2;
+          totalBaseH = innerHBase + padBase * 2;
+        } else {
+          // Target total height based on format preset
+          const targetTotalH = settings.exportFormat === 'height_490'
+            ? 490
+            : settings.exportFormat === 'height_450'
+              ? 450
+              : (settings.exportCustomHeight || 490);
+          innerHBase = Math.max(50, targetTotalH - padBase * 2);
+          innerWBase = Math.round(innerHBase * imgAspect);
+          totalBaseW = innerWBase + padBase * 2;
+          totalBaseH = innerHBase + padBase * 2;
+        }
 
         const targetScale = scaleMultiplier;
         const targetW = Math.max(1, Math.round(totalBaseW * targetScale));
@@ -1104,7 +1344,7 @@ export default function App() {
         // buffer (target minimum ~1800px height) and then downscaling via multi-pass bicubic
         // area-averaging, we completely eliminate aliasing/crénelage on curves while strictly
         // preserving the EXACT target dimensions and export format requested by the user.
-        const oversample = Math.max(1, Math.min(4, Math.ceil(1800 / targetH)));
+        const oversample = Math.max(1, Math.min(4, Math.ceil(1800 / Math.max(1, targetW, targetH))));
         const effectiveScale = targetScale * oversample;
 
         const frameW = targetW * oversample;
@@ -1209,57 +1449,148 @@ export default function App() {
           scCtx.imageSmoothingQuality = 'high';
 
           const focusCutoutZones = allFocuses.filter((f) => f.enabled && f.mode !== 'blur');
+          const blurZones = allFocuses.filter((f) => f.enabled && f.mode === 'blur');
+          const belowBlurZones = blurZones.filter((f) => f.blurLayerOrder === 'below');
+          const aboveBlurZones = blurZones.filter((f) => f.blurLayerOrder !== 'below');
 
-          // A. Draw base image with optional background blur
+          const drawBlurZones = (zonesToDraw: FocusRect[]) => {
+            for (const f of zonesToDraw) {
+              const bExactX = (innerW * f.x) / 100;
+              const bExactY = (innerH * f.y) / 100;
+              const bExactW = (innerW * f.width) / 100;
+              const bExactH = (innerH * f.height) / 100;
+              if (bExactW <= 1 || bExactH <= 1) continue;
+
+              const blurPx = Math.max(1, Math.round((f.blurAmount ?? 10) * (effectiveScale / 1.5 || 1)));
+
+              // Extract localized patch from the current composited screenshot with bleed
+              const bleed = Math.max(24, Math.round(blurPx * 3));
+              const cropX0 = Math.max(0, bExactX - bleed);
+              const cropY0 = Math.max(0, bExactY - bleed);
+              const cropX1 = Math.min(innerW, bExactX + bExactW + bleed);
+              const cropY1 = Math.min(innerH, bExactY + bExactH + bleed);
+              const cropW = cropX1 - cropX0;
+              const cropH = cropY1 - cropY0;
+              if (cropW <= 1 || cropH <= 1) continue;
+
+              const patchCanvas = document.createElement('canvas');
+              patchCanvas.width = Math.round(cropW);
+              patchCanvas.height = Math.round(cropH);
+              const pCtx = patchCanvas.getContext('2d');
+              if (!pCtx) continue;
+
+              pCtx.imageSmoothingEnabled = true;
+              pCtx.imageSmoothingQuality = 'high';
+              pCtx.drawImage(screenCompCanvas, cropX0, cropY0, cropW, cropH, 0, 0, cropW, cropH);
+
+              const blurredPatchCanvas = document.createElement('canvas');
+              blurredPatchCanvas.width = Math.round(cropW);
+              blurredPatchCanvas.height = Math.round(cropH);
+              const bpCtx = blurredPatchCanvas.getContext('2d');
+              if (!bpCtx) continue;
+
+              bpCtx.imageSmoothingEnabled = true;
+              bpCtx.imageSmoothingQuality = 'high';
+              bpCtx.filter = `blur(${blurPx}px)`;
+              bpCtx.drawImage(patchCanvas, 0, 0);
+              bpCtx.filter = 'none';
+
+              let bRadius = Math.min(bExactH / 2, (f.radius || 8) * effectiveScale);
+              if (f.shape === 'pill' || f.shape === 'circle') {
+                bRadius = Math.min(bExactW, bExactH) / 2;
+              } else if (f.shape === 'rectangle') {
+                bRadius = 0;
+              }
+
+              scCtx.save();
+              scCtx.beginPath();
+              if (f.shape === 'circle') {
+                scCtx.ellipse(
+                  bExactX + bExactW / 2,
+                  bExactY + bExactH / 2,
+                  bExactW / 2,
+                  bExactH / 2,
+                  0,
+                  0,
+                  Math.PI * 2
+                );
+              } else {
+                scCtx.roundRect(bExactX, bExactY, bExactW, bExactH, bRadius);
+              }
+              scCtx.clip();
+
+              scCtx.globalAlpha = f.blurOpacity ?? 1.0;
+              scCtx.drawImage(blurredPatchCanvas, cropX0, cropY0);
+
+              if (f.blurStyle === 'dark') {
+                scCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+                scCtx.fill();
+              } else if (f.blurStyle === 'frost') {
+                scCtx.fillStyle = 'rgba(255, 255, 255, 0.30)';
+                scCtx.fill();
+              }
+              scCtx.restore();
+            }
+          };
+
+          // A.1 Draw base image with optional background blur
           if (settings.backgroundBlur && settings.backgroundBlur > 0) {
             const bgBlurPx = (settings.backgroundBlur * effectiveScale) / 2;
             scCtx.save();
             scCtx.filter = `blur(${bgBlurPx}px)`;
             scCtx.drawImage(img, 0, 0, innerW, innerH);
             scCtx.restore();
-
-            // Draw crisp unblurred cutouts for active focus zones
-            if (focusCutoutZones.length > 0) {
-              scCtx.save();
-              scCtx.beginPath();
-              for (const f of focusCutoutZones) {
-                const imgFocusX = (innerW * f.x) / 100;
-                const imgFocusY = (innerH * f.y) / 100;
-                const imgFocusW = (innerW * f.width) / 100;
-                const imgFocusH = (innerH * f.height) / 100;
-
-                let fr = Math.min(imgFocusH / 2, (f.radius || 12) * effectiveScale);
-                if (f.shape === 'pill' || f.shape === 'circle') {
-                  fr = Math.min(imgFocusW, imgFocusH) / 2;
-                } else if (f.shape === 'rectangle') {
-                  fr = 0;
-                }
-
-                if (f.shape === 'circle') {
-                  scCtx.moveTo(imgFocusX + imgFocusW, imgFocusY + imgFocusH / 2);
-                  scCtx.ellipse(
-                    imgFocusX + imgFocusW / 2,
-                    imgFocusY + imgFocusH / 2,
-                    imgFocusW / 2,
-                    imgFocusH / 2,
-                    0,
-                    0,
-                    Math.PI * 2
-                  );
-                } else {
-                  scCtx.roundRect(imgFocusX, imgFocusY, imgFocusW, imgFocusH, fr);
-                }
-              }
-              scCtx.clip();
-              scCtx.drawImage(img, 0, 0, innerW, innerH);
-              scCtx.restore();
-            }
           } else {
             scCtx.drawImage(img, 0, 0, innerW, innerH);
           }
 
+          // A.2 Draw Blur Zones positioned BELOW Focus (inactive inside overlapping focus cutouts)
+          if (belowBlurZones.length > 0) {
+            drawBlurZones(belowBlurZones);
+          }
+
+          // A.3 Restore crisp unblurred cutouts for active focus zones (overrides backgroundBlur & below-focus blur)
+          if (
+            focusCutoutZones.length > 0 &&
+            ((settings.backgroundBlur && settings.backgroundBlur > 0) || belowBlurZones.length > 0)
+          ) {
+            scCtx.save();
+            scCtx.beginPath();
+            for (const f of focusCutoutZones) {
+              const imgFocusX = (innerW * f.x) / 100;
+              const imgFocusY = (innerH * f.y) / 100;
+              const imgFocusW = (innerW * f.width) / 100;
+              const imgFocusH = (innerH * f.height) / 100;
+
+              let fr = Math.min(imgFocusH / 2, (f.radius || 12) * effectiveScale);
+              if (f.shape === 'pill' || f.shape === 'circle') {
+                fr = Math.min(imgFocusW, imgFocusH) / 2;
+              } else if (f.shape === 'rectangle') {
+                fr = 0;
+              }
+
+              if (f.shape === 'circle') {
+                scCtx.moveTo(imgFocusX + imgFocusW, imgFocusY + imgFocusH / 2);
+                scCtx.ellipse(
+                  imgFocusX + imgFocusW / 2,
+                  imgFocusY + imgFocusH / 2,
+                  imgFocusW / 2,
+                  imgFocusH / 2,
+                  0,
+                  0,
+                  Math.PI * 2
+                );
+              } else {
+                scCtx.roundRect(imgFocusX, imgFocusY, imgFocusW, imgFocusH, fr);
+              }
+            }
+            scCtx.clip();
+            scCtx.drawImage(img, 0, 0, innerW, innerH);
+            scCtx.restore();
+          }
+
           // B. Draw Dimming Veil: cut out ONLY active FOCUS (non-blur) zones so focus zones stay 100% bright
-          if (focusCutoutZones.length > 0 && settings.screenshotOpacity < 1.0) {
+          if (settings.screenshotOpacity < 1.0) {
             scCtx.beginPath();
             // Outer bounds with bleed
             scCtx.rect(-2, -2, innerW + 4, innerH + 4);
@@ -1299,86 +1630,9 @@ export default function App() {
             scCtx.fill('evenodd');
           }
 
-          // C. Draw Selective Localized Blur Zones (Blurs the composited screenshot at that location: bright if in focus, dimmed if outside)
-          const blurZones = allFocuses.filter((f) => f.enabled && f.mode === 'blur');
-          for (const f of blurZones) {
-            const bExactX = (innerW * f.x) / 100;
-            const bExactY = (innerH * f.y) / 100;
-            const bExactW = (innerW * f.width) / 100;
-            const bExactH = (innerH * f.height) / 100;
-            if (bExactW <= 1 || bExactH <= 1) continue;
-
-            const blurPx = Math.max(1, Math.round((f.blurAmount ?? 10) * (effectiveScale / 1.5 || 1)));
-
-            // Extract localized patch from the composited screenshot with bleed
-            const bleed = Math.max(24, Math.round(blurPx * 3));
-            const cropX0 = Math.max(0, bExactX - bleed);
-            const cropY0 = Math.max(0, bExactY - bleed);
-            const cropX1 = Math.min(innerW, bExactX + bExactW + bleed);
-            const cropY1 = Math.min(innerH, bExactY + bExactH + bleed);
-            const cropW = cropX1 - cropX0;
-            const cropH = cropY1 - cropY0;
-            if (cropW <= 1 || cropH <= 1) continue;
-
-            const patchCanvas = document.createElement('canvas');
-            patchCanvas.width = Math.round(cropW);
-            patchCanvas.height = Math.round(cropH);
-            const pCtx = patchCanvas.getContext('2d');
-            if (!pCtx) continue;
-
-            pCtx.imageSmoothingEnabled = true;
-            pCtx.imageSmoothingQuality = 'high';
-            // Draw from composited screenshot (where focus areas are bright and background is dimmed)
-            pCtx.drawImage(screenCompCanvas, cropX0, cropY0, cropW, cropH, 0, 0, cropW, cropH);
-
-            // Blur the patch
-            const blurredPatchCanvas = document.createElement('canvas');
-            blurredPatchCanvas.width = Math.round(cropW);
-            blurredPatchCanvas.height = Math.round(cropH);
-            const bpCtx = blurredPatchCanvas.getContext('2d');
-            if (!bpCtx) continue;
-
-            bpCtx.imageSmoothingEnabled = true;
-            bpCtx.imageSmoothingQuality = 'high';
-            bpCtx.filter = `blur(${blurPx}px)`;
-            bpCtx.drawImage(patchCanvas, 0, 0);
-            bpCtx.filter = 'none';
-
-            let bRadius = Math.min(bExactH / 2, (f.radius || 8) * effectiveScale);
-            if (f.shape === 'pill' || f.shape === 'circle') {
-              bRadius = Math.min(bExactW, bExactH) / 2;
-            } else if (f.shape === 'rectangle') {
-              bRadius = 0;
-            }
-
-            scCtx.save();
-            scCtx.beginPath();
-            if (f.shape === 'circle') {
-              scCtx.ellipse(
-                bExactX + bExactW / 2,
-                bExactY + bExactH / 2,
-                bExactW / 2,
-                bExactH / 2,
-                0,
-                0,
-                Math.PI * 2
-              );
-            } else {
-              scCtx.roundRect(bExactX, bExactY, bExactW, bExactH, bRadius);
-            }
-            scCtx.clip();
-
-            scCtx.globalAlpha = f.blurOpacity ?? 1.0;
-            scCtx.drawImage(blurredPatchCanvas, cropX0, cropY0);
-
-            if (f.blurStyle === 'dark') {
-              scCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-              scCtx.fill();
-            } else if (f.blurStyle === 'frost') {
-              scCtx.fillStyle = 'rgba(255, 255, 255, 0.30)';
-              scCtx.fill();
-            }
-            scCtx.restore();
+          // C. Draw Selective Localized Blur Zones positioned ABOVE Focus (effective inside overlapping focus zones)
+          if (aboveBlurZones.length > 0) {
+            drawBlurZones(aboveBlurZones);
           }
 
           // D. Draw the composited screenshot onto the main frame canvas with rounded corner clipping
@@ -1523,6 +1777,7 @@ export default function App() {
   const getHomotheticPixelRatio = (baseScale: number): number => {
     if (!previewFrameRef.current) return Math.max(2, baseScale);
     const currentElemH = previewFrameRef.current.offsetHeight || 450;
+    const currentElemW = previewFrameRef.current.offsetWidth || 230;
 
     let homotheticRatio = 1.0;
     if (settings.exportFormat === 'height_490') {
@@ -1531,6 +1786,8 @@ export default function App() {
       homotheticRatio = 450 / currentElemH;
     } else if (settings.exportFormat === 'custom') {
       homotheticRatio = (settings.exportCustomHeight || 490) / currentElemH;
+    } else if (settings.exportFormat === 'width_custom') {
+      homotheticRatio = (settings.exportCustomWidth || 300) / currentElemW;
     }
 
     return Math.max(1, homotheticRatio * (baseScale || 2));
@@ -1801,12 +2058,14 @@ export default function App() {
         onSelectActiveFocus={handleSelectActiveFocus}
         onAddFocusZone={handleAddFocusZone}
         onAddBlurZone={handleAddBlurZone}
+        onDuplicateFocusZone={handleDuplicateFocusZone}
         onRemoveFocusZone={handleRemoveFocusZone}
         arrows={settings.arrows}
         activeArrowIndex={settings.activeArrowIndex}
         onAddArrow={handleAddArrow}
         onUpdateArrow={handleUpdateArrow}
         onSelectActiveArrow={handleSelectActiveArrow}
+        onDuplicateArrow={handleDuplicateArrow}
         onRemoveArrow={handleRemoveArrow}
         screenW={screenDimensions.width}
         screenH={screenDimensions.height}
@@ -1828,9 +2087,10 @@ export default function App() {
             return next;
           });
         }}
-        isHandToolActive={isHandToolActive}
-        onToggleHandTool={handleToggleHandTool}
         onOpenSection={openMenuSection}
+        onRecenterView={handleResetZoomAndPan}
+        isViewCentered={zoom === 1.0 && pan.x === 0 && pan.y === 0}
+        onResetAll={handleReset}
       />
 
       {/* Main Workspace Layout */}
@@ -1923,31 +2183,6 @@ export default function App() {
 
               <div className="w-[1px] h-4 bg-slate-300 mx-0.5" />
 
-              {/* Toggle Zone Handles & Outlines Button (Focus & Blur) */}
-              <button
-                type="button"
-                id="btn-toggle-handles"
-                onClick={() => {
-                  openMenuSection('focus');
-                  setShowHandles((prev) => {
-                    const nextVal = !prev;
-                    showToast(nextVal ? 'Poignées & repères affichés' : 'Poignées & repères masqués (rendu épuré)', 'info');
-                    return nextVal;
-                  });
-                }}
-                title={showHandles ? 'Masquer toutes les poignées et contours pointillés' : 'Afficher les poignées de contrôle'}
-                className={`flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer ${
-                  showHandles
-                    ? 'macos-segmented-item-active text-slate-900 font-semibold'
-                    : 'text-amber-800 bg-amber-100 hover:bg-amber-200/80 font-bold border border-amber-300 shadow-2xs'
-                }`}
-              >
-                <SquareDashed className="w-3.5 h-3.5" />
-                <span>{showHandles ? 'Poignées ON' : 'Poignées OFF'}</span>
-              </button>
-
-              <div className="w-[1px] h-4 bg-slate-300 mx-0.5" />
-
               {/* Toggle Rulers Button */}
               <button
                 type="button"
@@ -2024,65 +2259,44 @@ export default function App() {
 
               <div className="w-[1px] h-4 bg-slate-300 mx-0.5" />
 
-              {/* Zoom Controls (macOS Group) */}
+              {/* Compact Zoom Pill (- | 100% | +) */}
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  id="btn-zoom-out"
-                  onClick={handleZoomOut}
-                  disabled={zoom <= 0.5}
-                  title="Zoom arrière (min 50%)"
-                  className="p-1 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                <div
+                  id="zoom-pill-control"
+                  className="inline-flex items-center rounded-full bg-white/90 border border-black/10 px-1 py-0.5 shadow-2xs gap-0.5"
                 >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-
-                {/* Zoom Level Presets / Display (50% to 500%) */}
-                <div className="flex items-center gap-0.5">
-                  {[1.0, 2.0, 3.0, 5.0].map((z) => (
-                    <button
-                      key={z}
-                      type="button"
-                      onClick={() => setZoom(z)}
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md transition-all cursor-pointer ${
-                        zoom === z
-                          ? 'macos-segmented-item-active text-slate-900 font-semibold'
-                          : 'text-slate-500 hover:text-slate-900'
-                      }`}
-                    >
-                      {Math.round(z * 100)}%
-                    </button>
-                  ))}
-                  {![1.0, 2.0, 3.0, 5.0].includes(zoom) && (
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md macos-segmented-item-active text-slate-900 font-semibold">
-                      {Math.round(zoom * 100)}%
-                    </span>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  id="btn-zoom-in"
-                  onClick={handleZoomIn}
-                  disabled={zoom >= 5.0}
-                  title="Zoom avant (max 500%)"
-                  className="p-1 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-
-                {(zoom !== 1.0 || pan.x !== 0 || pan.y !== 0) && (
                   <button
                     type="button"
-                    id="btn-reset-zoom-pan"
-                    onClick={handleResetZoomAndPan}
-                    title="Recentrer la vue et réinitialiser le zoom (100%)"
-                    className="flex items-center gap-1 px-1.5 py-1 text-[11px] rounded-md text-blue-600 hover:bg-blue-50 font-medium transition-all cursor-pointer"
+                    id="btn-zoom-out"
+                    onClick={handleZoomOut}
+                    disabled={zoom <= 0.5}
+                    title="Zoom arrière (min 50%)"
+                    aria-label="Zoom arrière"
+                    className="w-5 h-5 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                   >
-                    <RotateCcw className="w-3 h-3" />
-                    <span className="text-[10px]">Recentrer</span>
+                    <Minus className="w-3 h-3" />
                   </button>
-                )}
+                  <button
+                    type="button"
+                    id="btn-zoom-level"
+                    onClick={handleResetZoomAndPan}
+                    title="Niveau de zoom actuel (Cliquer pour recentrer à 100%)"
+                    className="px-1.5 text-[10.5px] font-mono font-semibold text-slate-800 hover:text-slate-950 cursor-pointer tabular-nums min-w-[38px] text-center"
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-zoom-in"
+                    onClick={handleZoomIn}
+                    disabled={zoom >= 5.0}
+                    title="Zoom avant (max 500%)"
+                    aria-label="Zoom avant"
+                    className="w-5 h-5 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
 
                 <div className="w-[1px] h-3.5 bg-slate-300 mx-0.5" />
 
@@ -2118,6 +2332,20 @@ export default function App() {
                       <span className="text-[10px]">Coins arrondis (15px)</span>
                     </>
                   )}
+                </button>
+
+                <div className="w-[1px] h-3.5 bg-slate-300 mx-0.5" />
+
+                {/* Full Reset Button */}
+                <button
+                  type="button"
+                  id="btn-reset-all"
+                  onClick={handleReset}
+                  title="Tout réinitialiser (capture, zones, flèches, repères, vue et réglages)"
+                  className="flex items-center gap-1 px-2 py-1 text-[11px] rounded-md font-medium text-rose-700 hover:text-rose-900 hover:bg-rose-50 transition-all cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span className="text-[10px] font-semibold">Tout réinitialiser</span>
                 </button>
               </div>
             </div>
@@ -2176,12 +2404,58 @@ export default function App() {
             </div>
           </div>
 
+          {/* Info indicator outside the work area (#canvas-pan-surface) */}
+          {(() => {
+            const curFocusList =
+              settings.focuses && settings.focuses.length > 0 ? settings.focuses : [settings.focus];
+            const curActiveIdx = Math.max(
+              0,
+              Math.min(curFocusList.length - 1, settings.activeFocusIndex ?? 0)
+            );
+            const curActiveFocus = curFocusList[curActiveIdx] || settings.focus;
+            const displayScreenW = Math.round((screenDimensions.width || 204) * (zoom || 1));
+            const displayScreenH = Math.round((screenDimensions.height || 490) * (zoom || 1));
+            const displayActiveWPx = Math.round((curActiveFocus.width / 100) * displayScreenW);
+            const displayActiveHPx = Math.round((curActiveFocus.height / 100) * displayScreenH);
+
+            return (
+              <div
+                id="preview-metrics-bar"
+                className="w-full mt-3 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-slate-400"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                <span>
+                  Screen :{' '}
+                  <strong className="font-mono text-slate-600 font-semibold">
+                    {displayScreenW} px × {displayScreenH} px
+                  </strong>
+                  {' | '}Focus ({curActiveFocus.name || `Zone ${curActiveIdx + 1}`}) :{' '}
+                  <strong className="font-mono text-emerald-600 font-semibold">
+                    {displayActiveWPx} px × {displayActiveHPx} px
+                  </strong>
+                  {' | '}Zones :{' '}
+                  <strong className="font-mono text-blue-600 font-semibold">
+                    {curFocusList.filter((f) => f.enabled).length}/{curFocusList.length}
+                  </strong>
+                  {settings.arrows && settings.arrows.length > 0 && (
+                    <>
+                      {' | '}Flèches :{' '}
+                      <strong className="font-mono text-rose-600 font-semibold">
+                        {settings.arrows.filter((a) => a.enabled).length}/{settings.arrows.length}
+                      </strong>
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })()}
+
           {/* Canvas Bottom Tips */}
           <div className="w-full mt-4 pt-3 border-t border-black/[0.06] text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-slate-600 font-medium flex-wrap">
               <Focus className="w-3.5 h-3.5 text-slate-700" />
               <span>
-                Objets : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Flèches</kbd> pour déplacer (1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Alt + Flèches</kbd> pour micro-précision (0.1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Suppr</kbd> pour supprimer.
+                Objets : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Flèches</kbd> pour déplacer (1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Alt + Flèches</kbd> pour micro-précision (0.1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Suppr</kbd> pour supprimer • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Ctrl+Z</kbd> / <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Ctrl+Shift+Z</kbd> Annuler/Rétablir.
               </span>
               <span className="text-slate-400">|</span>
               <span>

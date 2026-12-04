@@ -12,7 +12,6 @@ import {
   FolderDown,
   Plus,
   Trash2,
-  Hand,
   Droplet,
   Layers,
   ChevronRight,
@@ -22,7 +21,20 @@ import {
   ArrowUp,
   ArrowDown,
   Navigation,
+  Copy,
+  Check,
+  Scan,
 } from 'lucide-react';
+
+type ToolRailId = 'pill-v' | 'pill-h' | 'circle' | 'arrow' | 'blur';
+
+const TOOL_RAIL_LABELS: Record<ToolRailId, string> = {
+  'pill-v': 'Pilule Verticale',
+  'pill-h': 'Pilule Horizontale',
+  circle: 'Cercle',
+  arrow: 'Flèche',
+  blur: 'Flou',
+};
 
 interface PhotoshopToolbarProps {
   focus: FocusRect;
@@ -30,14 +42,16 @@ interface PhotoshopToolbarProps {
   activeFocusIndex?: number;
   onUpdateFocus: (updates: Partial<FocusRect>, targetIndex?: number) => void;
   onSelectActiveFocus?: (index: number) => void;
-  onAddFocusZone?: () => void;
+  onAddFocusZone?: (presetShape?: 'pill-h' | 'pill-v' | 'circle') => void;
   onAddBlurZone?: () => void;
+  onDuplicateFocusZone?: (index: number) => void;
   onRemoveFocusZone?: (index: number) => void;
   arrows?: ArrowAnnotation[];
   activeArrowIndex?: number;
   onAddArrow?: (presetAngle?: number) => void;
   onUpdateArrow?: (updates: Partial<ArrowAnnotation>, targetIndex?: number) => void;
   onSelectActiveArrow?: (index: number) => void;
+  onDuplicateArrow?: (index: number) => void;
   onRemoveArrow?: (index: number) => void;
   screenW?: number;
   screenH?: number;
@@ -46,9 +60,10 @@ interface PhotoshopToolbarProps {
   onPreviewExport?: () => void;
   showHandles?: boolean;
   onToggleShowHandles?: () => void;
-  isHandToolActive?: boolean;
-  onToggleHandTool?: () => void;
   onOpenSection?: (sectionKey: ControlSectionKey) => void;
+  onRecenterView?: () => void;
+  isViewCentered?: boolean;
+  onResetAll?: () => void;
 }
 
 const STORAGE_KEY = 'focusframe_toolbar_position_v2';
@@ -62,12 +77,14 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
   onSelectActiveFocus,
   onAddFocusZone,
   onAddBlurZone,
+  onDuplicateFocusZone,
   onRemoveFocusZone,
   arrows = [],
   activeArrowIndex = 0,
   onAddArrow,
   onUpdateArrow,
   onSelectActiveArrow,
+  onDuplicateArrow,
   onRemoveArrow,
   screenW = 204,
   screenH = 490,
@@ -75,13 +92,15 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
   onPreviewExport,
   showHandles = true,
   onToggleShowHandles,
-  isHandToolActive = false,
-  onToggleHandTool,
   onOpenSection,
+  onRecenterView,
+  isViewCentered = true,
+  onResetAll,
 }) => {
   const allFocuses = focuses && focuses.length > 0 ? focuses : [focus];
   const curActiveIndex = Math.max(0, Math.min(allFocuses.length - 1, activeFocusIndex));
   const activeFocus = allFocuses[curActiveIndex] || focus;
+  const curActiveArrowIndex = Math.max(0, Math.min(Math.max(0, arrows.length - 1), activeArrowIndex));
 
   // Position state (viewport absolute coordinates for free movement anywhere on page)
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
@@ -109,6 +128,16 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
   const [showZonePicker, setShowZonePicker] = useState<boolean>(false);
   const [isHorizontal, setIsHorizontal] = useState<boolean>(false);
 
+  // Contextual tool rail state
+  const [openRailTool, setOpenRailTool] = useState<ToolRailId | null>(null);
+  const [mountedRailTool, setMountedRailTool] = useState<ToolRailId | null>(null);
+  const [isRailExpanded, setIsRailExpanded] = useState<boolean>(false);
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [railLayout, setRailLayout] = useState<{ side: 'right' | 'left'; top: number }>({
+    side: 'right',
+    top: 60,
+  });
+
   const dragStartRef = useRef<{ mouseX: number; mouseY: number; startX: number; startY: number }>({
     mouseX: 0,
     mouseY: 0,
@@ -116,6 +145,10 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
     startY: DEFAULT_POS.y,
   });
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const toolBtnRefs = useRef<Partial<Record<ToolRailId, HTMLButtonElement | null>>>({});
+  const railUnmountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const confirmDeleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Save position when changed
   const savePosition = useCallback((newPos: { x: number; y: number }) => {
@@ -255,6 +288,216 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
     onOpenSection?.('focus');
   };
 
+  const resetConfirmDelete = useCallback(() => {
+    if (confirmDeleteTimerRef.current) {
+      clearTimeout(confirmDeleteTimerRef.current);
+      confirmDeleteTimerRef.current = null;
+    }
+    setConfirmDelete(false);
+  }, []);
+
+  const closeRail = useCallback(() => {
+    setOpenRailTool(null);
+    resetConfirmDelete();
+  }, [resetConfirmDelete]);
+
+  // Compute optimal side (right by default, left if clipped) and viewport-clamped vertical offset
+  const updateRailPosition = useCallback(
+    (toolId: ToolRailId) => {
+      const toolbarEl = toolbarRef.current;
+      const btnEl = toolBtnRefs.current[toolId];
+      if (!toolbarEl || !btnEl) return;
+
+      const toolbarW = toolbarEl.offsetWidth || 42;
+      const railW = 46;
+      const gap = 8;
+      const margin = 8;
+      const railH = railRef.current?.scrollHeight || 131;
+
+      const spaceRight = window.innerWidth - (position.x + toolbarW + gap + railW + margin);
+      const spaceLeft = position.x - gap - railW - margin;
+      const side: 'right' | 'left' =
+        spaceRight >= 0 ? 'right' : spaceLeft >= 0 ? 'left' : spaceRight >= spaceLeft ? 'right' : 'left';
+
+      const desiredTop = btnEl.offsetTop - 4;
+      const minTop = margin - position.y;
+      const maxTop = window.innerHeight - margin - position.y - railH;
+      const clampedTop = Math.max(minTop, Math.min(desiredTop, maxTop));
+
+      setRailLayout({ side, top: Math.round(clampedTop) });
+    },
+    [position]
+  );
+
+  // Manage rail mount & 0->46px width animation + live reposition on toolbar drag/resize
+  useEffect(() => {
+    if (openRailTool) {
+      if (railUnmountTimerRef.current) {
+        clearTimeout(railUnmountTimerRef.current);
+        railUnmountTimerRef.current = null;
+      }
+      setMountedRailTool(openRailTool);
+      updateRailPosition(openRailTool);
+      const raf1 = requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setIsRailExpanded(true);
+          updateRailPosition(openRailTool);
+        });
+      });
+      return () => cancelAnimationFrame(raf1);
+    } else {
+      setIsRailExpanded(false);
+      railUnmountTimerRef.current = setTimeout(() => {
+        setMountedRailTool(null);
+        railUnmountTimerRef.current = null;
+      }, 250);
+    }
+  }, [openRailTool, updateRailPosition]);
+
+  useEffect(() => {
+    if (!openRailTool) return;
+    updateRailPosition(openRailTool);
+  }, [openRailTool, position, updateRailPosition]);
+
+  useEffect(() => {
+    if (!openRailTool) return;
+    const handleWindowResize = () => updateRailPosition(openRailTool);
+    window.addEventListener('resize', handleWindowResize);
+    return () => window.removeEventListener('resize', handleWindowResize);
+  }, [openRailTool, updateRailPosition]);
+
+  // Close rail on outside click or Escape key
+  useEffect(() => {
+    if (!openRailTool) return;
+
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (railRef.current && railRef.current.contains(target)) return;
+      const clickedToolBtn = (Object.values(toolBtnRefs.current) as (HTMLButtonElement | null)[]).some(
+        (btn) => btn && btn.contains(target)
+      );
+      if (clickedToolBtn) return;
+      closeRail();
+    };
+
+    const handleEscapeKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRail();
+      }
+    };
+
+    window.addEventListener('pointerdown', handleOutsidePointerDown, true);
+    window.addEventListener('keydown', handleEscapeKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+      window.removeEventListener('keydown', handleEscapeKeyDown);
+    };
+  }, [openRailTool, closeRail]);
+
+  useEffect(() => {
+    return () => {
+      if (railUnmountTimerRef.current) clearTimeout(railUnmountTimerRef.current);
+      if (confirmDeleteTimerRef.current) clearTimeout(confirmDeleteTimerRef.current);
+    };
+  }, []);
+
+  const dispatchToolAction = (toolId: ToolRailId, action: 'Ajouter' | 'Dupliquer' | 'Supprimer') => {
+    document.dispatchEvent(
+      new CustomEvent('tool-action', {
+        detail: {
+          tool: TOOL_RAIL_LABELS[toolId],
+          action,
+        },
+      })
+    );
+  };
+
+  const handleRailActionAdd = () => {
+    if (!mountedRailTool) return;
+    resetConfirmDelete();
+    if (mountedRailTool === 'arrow') {
+      onAddArrow?.();
+    } else if (mountedRailTool === 'blur') {
+      onAddBlurZone?.();
+    } else {
+      onAddFocusZone?.(mountedRailTool);
+    }
+    dispatchToolAction(mountedRailTool, 'Ajouter');
+  };
+
+  const handleRailActionDuplicate = () => {
+    if (!mountedRailTool) return;
+    resetConfirmDelete();
+    if (mountedRailTool === 'arrow') {
+      if (arrows.length > 0) {
+        onDuplicateArrow?.(curActiveArrowIndex);
+      } else {
+        onAddArrow?.();
+      }
+    } else if (mountedRailTool === 'blur') {
+      const blurIndex =
+        activeFocus.enabled && activeFocus.mode === 'blur'
+          ? curActiveIndex
+          : allFocuses.findIndex((f) => f.enabled && f.mode === 'blur');
+      if (blurIndex >= 0) {
+        onDuplicateFocusZone?.(blurIndex);
+      } else {
+        onAddBlurZone?.();
+      }
+    } else {
+      if (activeFocus.enabled) {
+        onDuplicateFocusZone?.(curActiveIndex);
+      } else {
+        onAddFocusZone?.(mountedRailTool);
+      }
+    }
+    dispatchToolAction(mountedRailTool, 'Dupliquer');
+  };
+
+  const handleRailActionDelete = () => {
+    if (!mountedRailTool) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      if (confirmDeleteTimerRef.current) clearTimeout(confirmDeleteTimerRef.current);
+      confirmDeleteTimerRef.current = setTimeout(() => {
+        setConfirmDelete(false);
+        confirmDeleteTimerRef.current = null;
+      }, 2500);
+      return;
+    }
+
+    resetConfirmDelete();
+    if (mountedRailTool === 'arrow') {
+      if (arrows.length > 0) {
+        onRemoveArrow?.(curActiveArrowIndex);
+      }
+    } else if (mountedRailTool === 'blur') {
+      const blurIndex =
+        activeFocus.enabled && activeFocus.mode === 'blur'
+          ? curActiveIndex
+          : allFocuses.findIndex((f) => f.enabled && f.mode === 'blur');
+      if (blurIndex >= 0) {
+        onRemoveFocusZone?.(blurIndex);
+      }
+    } else {
+      onRemoveFocusZone?.(curActiveIndex);
+    }
+    dispatchToolAction(mountedRailTool, 'Supprimer');
+  };
+
+  const handleToolClick = (toolId: ToolRailId, existingAction: () => void) => {
+    if (openRailTool === toolId) {
+      closeRail();
+      return;
+    }
+    existingAction();
+    setShowZonePicker(false);
+    resetConfirmDelete();
+    setOpenRailTool(toolId);
+  };
+
   // Cycle through zones quickly
   const cycleZone = () => {
     if (allFocuses.length <= 1) return;
@@ -277,8 +520,8 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       }}
       className={`z-[999] select-none transition-shadow duration-150 ${
         isHorizontal
-          ? 'flex flex-row items-center gap-1 p-1 rounded-2xl h-[42px]'
-          : 'flex flex-col items-center gap-1 p-1 rounded-2xl w-[42px]'
+          ? 'flex flex-row items-center gap-1 p-1 rounded-[27px] h-[42px]'
+          : 'flex flex-col items-center gap-1 p-1 rounded-[27px] w-[42px]'
       } ${
         isDraggingToolbar
           ? 'cursor-grabbing shadow-[0_24px_50px_rgba(0,0,0,0.30),0_4px_12px_rgba(0,0,0,0.15)] ring-2 ring-indigo-500/50 scale-[1.02]'
@@ -438,51 +681,67 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
 
       {/* Shape Tool 1: Pilule Verticale (35px × 128px) */}
       <button
+        ref={(el) => {
+          toolBtnRefs.current['pill-v'] = el;
+        }}
         type="button"
         id="ps-tool-pill-v"
-        onClick={selectPillV}
+        onClick={() => handleToolClick('pill-v', selectPillV)}
         title="Pilule Verticale (35px × 128px)"
+        aria-expanded={openRailTool === 'pill-v'}
         className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-          isPillV && activeFocus.enabled
-            ? 'bg-slate-900 text-white shadow-xs'
+          openRailTool === 'pill-v' || (isPillV && activeFocus.enabled)
+            ? 'bg-[#111827] text-white shadow-xs'
             : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
         }`}
       >
         <div
           className={`w-1.5 h-3.5 rounded-full border ${
-            isPillV && activeFocus.enabled ? 'border-white bg-white/40' : 'border-slate-700'
+            openRailTool === 'pill-v' || (isPillV && activeFocus.enabled)
+              ? 'border-white bg-white/40'
+              : 'border-slate-700'
           }`}
         />
       </button>
 
       {/* Shape Tool 2: Pilule Horizontale (Hauteur 42px) */}
       <button
+        ref={(el) => {
+          toolBtnRefs.current['pill-h'] = el;
+        }}
         type="button"
         id="ps-tool-pill-h"
-        onClick={selectPillH}
+        onClick={() => handleToolClick('pill-h', selectPillH)}
         title="Pilule Horizontale (Hauteur 42px)"
+        aria-expanded={openRailTool === 'pill-h'}
         className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-          isPillH && activeFocus.enabled
-            ? 'bg-slate-900 text-white shadow-xs'
+          openRailTool === 'pill-h' || (isPillH && activeFocus.enabled)
+            ? 'bg-[#111827] text-white shadow-xs'
             : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
         }`}
       >
         <div
           className={`w-3.5 h-1.5 rounded-full border ${
-            isPillH && activeFocus.enabled ? 'border-white bg-white/40' : 'border-slate-700'
+            openRailTool === 'pill-h' || (isPillH && activeFocus.enabled)
+              ? 'border-white bg-white/40'
+              : 'border-slate-700'
           }`}
         />
       </button>
 
       {/* Shape Tool 3: Cercle (60px × 60px) */}
       <button
+        ref={(el) => {
+          toolBtnRefs.current['circle'] = el;
+        }}
         type="button"
         id="ps-tool-circle"
-        onClick={selectCircle}
+        onClick={() => handleToolClick('circle', selectCircle)}
         title="Cercle / Rond (60px × 60px)"
+        aria-expanded={openRailTool === 'circle'}
         className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-          isCircle && activeFocus.enabled
-            ? 'bg-slate-900 text-white shadow-xs'
+          openRailTool === 'circle' || (isCircle && activeFocus.enabled)
+            ? 'bg-[#111827] text-white shadow-xs'
             : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
         }`}
       >
@@ -492,18 +751,24 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
       {/* Tool Arrow: Flèche Rouge d'annotation (40×16px) */}
       {onAddArrow && (
         <button
+          ref={(el) => {
+            toolBtnRefs.current.arrow = el;
+          }}
           type="button"
           id="ps-tool-add-arrow"
-          onClick={() => onAddArrow()}
+          onClick={() => handleToolClick('arrow', () => onAddArrow())}
           title={
             arrows.length > 0
               ? `Flèches d'annotation (${arrows.length}) - Cliquez pour ajouter une flèche rouge (40×16px)`
               : 'Ajouter une flèche rouge d\'annotation (40×16px)'
           }
+          aria-expanded={openRailTool === 'arrow'}
           className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-            arrows.length > 0 && arrows.some((a) => a.enabled)
-              ? 'bg-[#cc0000] text-white shadow-xs hover:bg-[#b30000]'
-              : 'text-[#cc0000] hover:bg-red-50'
+            openRailTool === 'arrow'
+              ? 'bg-[#111827] text-white shadow-xs'
+              : arrows.length > 0 && arrows.some((a) => a.enabled)
+                ? 'bg-[#cc0000] text-white shadow-xs hover:bg-[#b30000]'
+                : 'text-[#cc0000] hover:bg-red-50'
           }`}
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -519,63 +784,46 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
         }
       />
 
-      {/* Tool Hand: Pan Mode */}
-      {onToggleHandTool && (
-        <button
-          type="button"
-          id="ps-tool-hand"
-          onClick={onToggleHandTool}
-          title={
-            isHandToolActive
-              ? 'Outil Main ACTIF : Cliquez et glissez pour déplacer le canevas (Raccourci: H ou Espace)'
-              : 'Outil Main : Déplacer le canevas au clic gauche (Raccourci: H ou Espace)'
-          }
-          className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
-            isHandToolActive
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-          }`}
-        >
-          <Hand className="w-3.5 h-3.5" />
-        </button>
-      )}
-
-      {/* Mode Switch: Focus 🎯 vs Blur 💧 */}
+      {/* Tool Blur: Créer une zone flou au-dessus ou en dessous d'une zone focus */}
       <button
-        type="button"
-        id="ps-tool-toggle-mode"
-        onClick={() => {
-          const isCurrentlyBlur = activeFocus.mode === 'blur';
-          onUpdateFocus(
-            {
-              mode: isCurrentlyBlur ? 'focus' : 'blur',
-              blurAmount: activeFocus.blurAmount || 10,
-              name: isCurrentlyBlur
-                ? activeFocus.name?.replace('Zone Flou', 'Zone') || 'Zone Focus'
-                : activeFocus.name?.replace('Zone', 'Zone Flou') || 'Zone Flou',
-              showBorder: isCurrentlyBlur,
-              borderColor: isCurrentlyBlur ? '#cc0000' : '#0284c7',
-            },
-            curActiveIndex
-          );
-          onOpenSection?.('focus');
+        ref={(el) => {
+          toolBtnRefs.current.blur = el;
         }}
-        title={
-          activeFocus.mode === 'blur'
-            ? 'Zone en Mode Flou (Censure) - Cliquez pour basculer en Focus'
-            : 'Zone en Mode Focus (Mise en valeur) - Cliquez pour basculer en Flou'
+        type="button"
+        id="ps-tool-blur"
+        data-tool="Flou"
+        aria-label="Flou"
+        aria-expanded={openRailTool === 'blur'}
+        onClick={() =>
+          handleToolClick('blur', () => {
+            if (!activeFocus.enabled || activeFocus.mode !== 'blur') {
+              onAddBlurZone?.();
+            } else {
+              onOpenSection?.('focus');
+            }
+          })
         }
-        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
-          activeFocus.mode === 'blur'
-            ? 'bg-sky-600 text-white shadow-xs'
-            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+        title="Outil Flou : Créer une zone flou au-dessus ou en dessous d'une zone focus"
+        className={`btn w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+          openRailTool === 'blur'
+            ? 'bg-[#111827] text-white shadow-xs'
+            : activeFocus.enabled && activeFocus.mode === 'blur'
+              ? 'bg-sky-600 text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
         }`}
       >
-        {activeFocus.mode === 'blur' ? (
-          <Droplet className="w-3.5 h-3.5 text-white fill-white/20" />
-        ) : (
-          <span className="text-[11px]">🎯</span>
-        )}
+        <svg
+          viewBox="0 0 24 24"
+          className="w-3.5 h-3.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3c3.5 4.2 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-5.8 6-10z" />
+        </svg>
       </button>
 
       {/* Quick Recenter */}
@@ -646,6 +894,46 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
         </button>
       )}
 
+      {/* View Recenter & Full Reset Controls */}
+      {(onRecenterView || onResetAll) && (
+        <>
+          <div
+            className={
+              isHorizontal
+                ? 'h-5 w-[1px] bg-black/[0.08] mx-0.5'
+                : 'w-5 h-[1px] bg-black/[0.08] my-0.5'
+            }
+          />
+          {onRecenterView && (
+            <button
+              type="button"
+              id="ps-tool-recenter-canvas"
+              onClick={onRecenterView}
+              title="Recentrer le plan de travail (Zoom 100%)"
+              aria-label="Recentrer le plan"
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+                !isViewCentered
+                  ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
+                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Scan className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {onResetAll && (
+            <button
+              type="button"
+              id="ps-tool-reset-all"
+              onClick={onResetAll}
+              title="Tout réinitialiser"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition-all cursor-pointer active:scale-95"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </>
+      )}
+
       {/* Preview and Save As buttons */}
       {(onPreviewExport || onSaveAs) && (
         <>
@@ -679,6 +967,81 @@ export const PhotoshopToolbar: React.FC<PhotoshopToolbarProps> = ({
             </button>
           )}
         </>
+      )}
+
+      {/* Contextual Tool Action Rail (absolute inside toolbar container so it follows drags) */}
+      {mountedRailTool && (
+        <div
+          ref={railRef}
+          id="ps-tool-context-rail"
+          role="menu"
+          aria-label={`Actions pour ${TOOL_RAIL_LABELS[mountedRailTool]}`}
+          style={{
+            position: 'absolute',
+            top: `${railLayout.top}px`,
+            left: railLayout.side === 'right' ? 'calc(100% + 8px)' : 'auto',
+            right: railLayout.side === 'left' ? 'calc(100% + 8px)' : 'auto',
+            width: isRailExpanded ? '46px' : '0px',
+            opacity: isRailExpanded ? 1 : 0,
+            borderRadius: '23px',
+            transition:
+              'width 250ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, top 180ms ease',
+            backdropFilter: 'blur(1px)',
+            WebkitBackdropFilter: 'blur(1px)',
+          }}
+          className={`z-40 overflow-hidden bg-white/85 backdrop-blur-[1px] border border-slate-200/80 shadow-[0_12px_32px_rgba(0,0,0,0.15),0_2px_6px_rgba(0,0,0,0.08)] text-slate-800 ${
+            isRailExpanded ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
+          <div className="w-[44px] px-[4px] py-[5px] flex flex-col items-center gap-1">
+            <button
+              type="button"
+              role="menuitem"
+              id="ps-rail-action-add"
+              onClick={handleRailActionAdd}
+              title={`Ajouter (${TOOL_RAIL_LABELS[mountedRailTool]})`}
+              className="w-[36px] h-[36px] rounded-[10px] flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer active:scale-95"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2} />
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              id="ps-rail-action-duplicate"
+              onClick={handleRailActionDuplicate}
+              title={`Dupliquer (${TOOL_RAIL_LABELS[mountedRailTool]})`}
+              className="w-[36px] h-[36px] rounded-[10px] flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer active:scale-95"
+            >
+              <Copy className="w-4 h-4" strokeWidth={2} />
+            </button>
+
+            <div className="w-6 h-[1px] bg-black/[0.08]" />
+
+            <button
+              type="button"
+              role="menuitem"
+              id="ps-rail-action-delete"
+              onClick={handleRailActionDelete}
+              title={
+                confirmDelete
+                  ? `Cliquer à nouveau pour confirmer la suppression (${TOOL_RAIL_LABELS[mountedRailTool]})`
+                  : `Supprimer (${TOOL_RAIL_LABELS[mountedRailTool]})`
+              }
+              className={`w-[36px] h-[36px] rounded-[10px] flex items-center justify-center transition-colors cursor-pointer active:scale-95 ${
+                confirmDelete
+                  ? 'bg-[#fee2e2] text-[#dc2626]'
+                  : 'text-[#dc2626] hover:bg-[#fee2e2]'
+              }`}
+            >
+              {confirmDelete ? (
+                <Check className="w-4 h-4" strokeWidth={2.25} />
+              ) : (
+                <Trash2 className="w-4 h-4" strokeWidth={2} />
+              )}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
