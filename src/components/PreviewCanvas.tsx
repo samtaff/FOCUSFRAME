@@ -1,8 +1,49 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { FrameSettings, FocusRect, GuideLine, ArrowAnnotation } from '../types';
 import { Rulers } from './Rulers';
 import { GuideLinesOverlay } from './GuideLinesOverlay';
 import { getArrowSvgPath } from '../utils/arrow';
+import { createEdgeClampedBlurredCanvas } from '../utils/blurUtils';
+
+const BlurredCanvasViewport: React.FC<{
+  sourceCanvas: HTMLCanvasElement;
+  offsetX: number;
+  offsetY: number;
+  fullW: number;
+  fullH: number;
+  boxW: number;
+  boxH: number;
+  dpr: number;
+  id?: string;
+  style?: React.CSSProperties;
+}> = ({ sourceCanvas, offsetX, offsetY, fullW, fullH, boxW, boxH, dpr, id, style }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useLayoutEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const targetW = Math.max(1, Math.round(boxW * dpr));
+    const targetH = Math.max(1, Math.round(boxH * dpr));
+    if (el.width !== targetW) el.width = targetW;
+    if (el.height !== targetH) el.height = targetH;
+    const ctx = el.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sourceCanvas, -offsetX * dpr, -offsetY * dpr, fullW * dpr, fullH * dpr);
+  }, [sourceCanvas, offsetX, offsetY, fullW, fullH, boxW, boxH, dpr]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      id={id}
+      className="block w-full h-full pointer-events-none select-none"
+      style={style}
+      aria-hidden="true"
+    />
+  );
+};
 
 interface PreviewCanvasProps {
   settings: FrameSettings;
@@ -109,17 +150,44 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     height: 490,
   });
   const [imageNaturalRatio, setImageNaturalRatio] = useState<number>(204 / 490);
+  const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
 
-  // Load natural dimensions of current image for direct cadrage
+  // Load natural dimensions and decoded image element for edge-clamped blur rendering
   useEffect(() => {
-    if (!imageSrc) return;
+    if (!imageSrc) {
+      setLoadedImg(null);
+      return;
+    }
+    let cancelled = false;
     const img = new Image();
+    if (!imageSrc.startsWith('data:') && !imageSrc.startsWith('blob:')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
+      if (cancelled) return;
       if (img.naturalWidth && img.naturalHeight) {
         setImageNaturalRatio(img.naturalWidth / img.naturalHeight);
       }
+      setLoadedImg(img);
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      if (img.crossOrigin) {
+        const fallback = new Image();
+        fallback.onload = () => {
+          if (cancelled) return;
+          if (fallback.naturalWidth && fallback.naturalHeight) {
+            setImageNaturalRatio(fallback.naturalWidth / fallback.naturalHeight);
+          }
+          setLoadedImg(fallback);
+        };
+        fallback.src = imageSrc;
+      }
     };
     img.src = imageSrc;
+    return () => {
+      cancelled = true;
+    };
   }, [imageSrc]);
   const [isDragging, setIsDragging] = useState(false);
   const [dragAction, setDragAction] = useState<
@@ -585,7 +653,118 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     (f) => f.enabled && f.mode === 'blur' && f.blurLayerOrder !== 'below'
   );
 
-  const renderBlurOverlay = (f: FocusRect, idx: number, zClass: string) => {
+  const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+
+  const bgBlurredCanvas = useMemo(() => {
+    if (!loadedImg || !settings.backgroundBlur || settings.backgroundBlur <= 0) return null;
+    const blurPx = settings.backgroundBlur * effectiveZoom * dpr;
+    return createEdgeClampedBlurredCanvas(
+      loadedImg,
+      curScreenW * dpr,
+      curScreenH * dpr,
+      blurPx,
+      true
+    );
+  }, [loadedImg, settings.backgroundBlur, effectiveZoom, curScreenW, curScreenH, dpr]);
+
+  const zoneBlurredCanvases = useMemo(() => {
+    const map = new Map<string, HTMLCanvasElement>();
+    if (!loadedImg) return map;
+    for (const f of allFocuses) {
+      if (!f.enabled || f.mode !== 'blur') continue;
+      const blurAmountPx = (f.blurAmount ?? 10) * effectiveZoom;
+      const layerKey = f.blurLayerOrder === 'below' ? 'below' : 'above';
+      const key = `${layerKey}:${blurAmountPx.toFixed(2)}`;
+      if (map.has(key)) continue;
+      const sourceForZone =
+        layerKey === 'below' && bgBlurredCanvas ? bgBlurredCanvas : loadedImg;
+      map.set(
+        key,
+        createEdgeClampedBlurredCanvas(
+          sourceForZone,
+          curScreenW * dpr,
+          curScreenH * dpr,
+          blurAmountPx * dpr,
+          sourceForZone === loadedImg
+        )
+      );
+    }
+    return map;
+  }, [loadedImg, bgBlurredCanvas, allFocuses, effectiveZoom, curScreenW, curScreenH, dpr]);
+
+  const renderBlurOverlay = (
+    f: FocusRect,
+    idx: number,
+    zClass: string,
+    includeTint = true
+  ) => {
+    const fExactX = (f.x / 100) * curScreenW;
+    const fExactY = (f.y / 100) * curScreenH;
+    const fExactW = (f.width / 100) * curScreenW;
+    const fExactH = (f.height / 100) * curScreenH;
+    const boxW = Math.max(1, fExactW);
+    const boxH = Math.max(1, fExactH);
+
+    let fRadius = 0;
+    if (f.shape === 'pill' || f.shape === 'circle') {
+      fRadius = Math.min(fExactW, fExactH) / 2;
+    } else if (f.shape === 'rectangle') {
+      fRadius = 0;
+    } else {
+      fRadius = Math.min(f.radius, fExactW / 2, fExactH / 2);
+    }
+
+    const blurAmountPx = (f.blurAmount ?? 10) * effectiveZoom;
+    const layerKey = f.blurLayerOrder === 'below' ? 'below' : 'above';
+    const blurredSource = zoneBlurredCanvases.get(`${layerKey}:${blurAmountPx.toFixed(2)}`);
+    const isCircle = f.shape === 'circle';
+    const zoneOpacity = f.blurOpacity ?? 1.0;
+
+    const tintColor =
+      f.blurStyle === 'dark'
+        ? 'rgba(0, 0, 0, 0.35)'
+        : f.blurStyle === 'frost'
+        ? 'rgba(255, 255, 255, 0.30)'
+        : 'transparent';
+
+    return (
+      <div
+        key={`selective-blur-${f.id || idx}-${zClass}`}
+        id={includeTint || layerKey === 'above' ? `blur-overlay-zone-${idx}` : undefined}
+        className={`absolute pointer-events-none overflow-hidden ${zClass} select-none`}
+        style={{
+          left: `${fExactX}px`,
+          top: `${fExactY}px`,
+          width: `${boxW}px`,
+          height: `${boxH}px`,
+          borderRadius: isCircle ? '50%' : `${fRadius}px`,
+          opacity: zoneOpacity,
+        }}
+      >
+        {blurredSource && (
+          <BlurredCanvasViewport
+            sourceCanvas={blurredSource}
+            offsetX={fExactX}
+            offsetY={fExactY}
+            fullW={curScreenW}
+            fullH={curScreenH}
+            boxW={boxW}
+            boxH={boxH}
+            dpr={dpr}
+          />
+        )}
+        {includeTint && tintColor !== 'transparent' && (
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ backgroundColor: tintColor }}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const renderBlurTintOverlay = (f: FocusRect, idx: number, zClass: string) => {
+    if (f.blurStyle !== 'dark' && f.blurStyle !== 'frost') return null;
     const fExactX = (f.x / 100) * curScreenW;
     const fExactY = (f.y / 100) * curScreenH;
     const fExactW = (f.width / 100) * curScreenW;
@@ -600,15 +779,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       fRadius = Math.min(f.radius, fExactW / 2, fExactH / 2);
     }
 
-    const blurAmountPx = f.blurAmount ?? 10;
     const isCircle = f.shape === 'circle';
     const zoneOpacity = f.blurOpacity ?? 1.0;
 
     return (
       <div
-        key={`selective-blur-${f.id || idx}`}
-        id={`blur-overlay-zone-${idx}`}
-        className={`absolute pointer-events-none overflow-hidden ${zClass} select-none`}
+        key={`selective-blur-tint-${f.id || idx}`}
+        className={`absolute pointer-events-none ${zClass} select-none`}
         style={{
           left: `${fExactX}px`,
           top: `${fExactY}px`,
@@ -616,14 +793,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           height: `${Math.max(1, fExactH)}px`,
           borderRadius: isCircle ? '50%' : `${fRadius}px`,
           opacity: zoneOpacity,
-          backdropFilter: `blur(${blurAmountPx}px)`,
-          WebkitBackdropFilter: `blur(${blurAmountPx}px)`,
           backgroundColor:
-            f.blurStyle === 'dark'
-              ? 'rgba(0, 0, 0, 0.35)'
-              : f.blurStyle === 'frost'
-              ? 'rgba(255, 255, 255, 0.30)'
-              : 'transparent',
+            f.blurStyle === 'dark' ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.30)',
         }}
       />
     );
@@ -725,27 +896,43 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   borderRadius: `${currentScreenshotRadius}px`,
                 }}
               >
-                {/* Layer 1: Base Screenshot Image (With optional background blur) */}
-                <img
-                  id="target-screenshot-img"
-                  src={imageSrc}
-                  alt="Capture d'écran originale"
-                  className="w-full h-full block select-none pointer-events-none object-cover"
-                  style={{
-                    borderRadius: `${currentScreenshotRadius}px`,
-                    filter: settings.backgroundBlur ? `blur(${settings.backgroundBlur * effectiveZoom}px)` : undefined,
-                    imageRendering: '-webkit-optimize-contrast',
-                    transform: 'translateZ(0)',
-                  }}
-                  crossOrigin="anonymous"
-                  draggable={false}
-                />
+                {/* Layer 1: Base Screenshot Image (With optional edge-clamped background blur) */}
+                {bgBlurredCanvas ? (
+                  <BlurredCanvasViewport
+                    id="target-screenshot-img"
+                    sourceCanvas={bgBlurredCanvas}
+                    offsetX={0}
+                    offsetY={0}
+                    fullW={curScreenW}
+                    fullH={curScreenH}
+                    boxW={curScreenW}
+                    boxH={curScreenH}
+                    dpr={dpr}
+                    style={{
+                      borderRadius: `${currentScreenshotRadius}px`,
+                    }}
+                  />
+                ) : (
+                  <img
+                    id="target-screenshot-img"
+                    src={imageSrc}
+                    alt="Capture d'écran originale"
+                    className="w-full h-full block select-none pointer-events-none object-cover"
+                    style={{
+                      borderRadius: `${currentScreenshotRadius}px`,
+                      imageRendering: '-webkit-optimize-contrast',
+                      transform: 'translateZ(0)',
+                    }}
+                    crossOrigin="anonymous"
+                    draggable={false}
+                  />
+                )}
 
                 {/* Layer 1.2: Selective Local Blur Zones BELOW Focus (overwritten by crisp Focus cutout) */}
                 {hasAnyBlurBelowFocus &&
                   allFocuses.map((f, idx) => {
                     if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder !== 'below') return null;
-                    return renderBlurOverlay(f, idx, 'z-[4]');
+                    return renderBlurOverlay(f, idx, 'z-[4]', true);
                   })}
 
                 {/* Layer 1.5: Crisp unblurred cutout for Focus zones (active when background blur or below-focus blur exists) */}
@@ -821,6 +1008,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </>
                 )}
 
+                {/* Layer 1.8: Selective Local Blur Zones ABOVE Focus (blurred image placed beneath dimming veil so Focus cutout stays bright and dimmed areas stay uniformly dimmed) */}
+                {hasAnyBlurAboveFocus &&
+                  allFocuses.map((f, idx) => {
+                    if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder === 'below') return null;
+                    return renderBlurOverlay(f, idx, 'z-[9]', false);
+                  })}
+
                 {/* Layer 2: Vector Dimming Overlay with Cutout Shapes (Evenodd rule, crisp at all zoom levels) */}
                 {settings.screenshotOpacity < 1.0 && (
                   <svg
@@ -837,11 +1031,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </svg>
                 )}
 
-                {/* Layer 2.5: Selective Local Blur Zones ABOVE Focus (effective inside overlapping Focus zones) */}
+                {/* Layer 2.5: Tint overlays (dark/frost) for Selective Local Blur Zones ABOVE Focus */}
                 {hasAnyBlurAboveFocus &&
                   allFocuses.map((f, idx) => {
                     if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder === 'below') return null;
-                    return renderBlurOverlay(f, idx, 'z-15');
+                    return renderBlurTintOverlay(f, idx, 'z-[15]');
                   })}
               </div>
 

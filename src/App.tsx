@@ -6,6 +6,7 @@ import { ExportPreviewModal } from './components/ExportPreviewModal';
 import { FrameSettings, FocusRect, GuideLine, ArrowAnnotation, ControlSectionKey } from './types';
 import { SAMPLE_IMAGES, GRADIENT_PRESETS } from './presets';
 import { drawArrowShape } from './utils/arrow';
+import { createEdgeClampedBlurredCanvas, createEdgeClampedBlurredPatch } from './utils/blurUtils';
 import { toPng, toBlob } from 'html-to-image';
 import {
   Focus,
@@ -1480,37 +1481,24 @@ export default function App() {
 
               const blurPx = Math.max(1, Math.round((f.blurAmount ?? 10) * (effectiveScale / 1.5 || 1)));
 
-              // Extract localized patch from the current composited screenshot with bleed
-              const bleed = Math.max(24, Math.round(blurPx * 3));
-              const cropX0 = Math.max(0, bExactX - bleed);
-              const cropY0 = Math.max(0, bExactY - bleed);
-              const cropX1 = Math.min(innerW, bExactX + bExactW + bleed);
-              const cropY1 = Math.min(innerH, bExactY + bExactH + bleed);
+              // Extract localized patch from the current composited screenshot with bleed & edge-clamping
+              const bleed = Math.min(360, Math.max(24, Math.ceil(blurPx * 3) + 6));
+              const cropX0 = Math.max(0, Math.floor(bExactX - bleed));
+              const cropY0 = Math.max(0, Math.floor(bExactY - bleed));
+              const cropX1 = Math.min(screenCompCanvas.width, Math.ceil(bExactX + bExactW + bleed));
+              const cropY1 = Math.min(screenCompCanvas.height, Math.ceil(bExactY + bExactH + bleed));
               const cropW = cropX1 - cropX0;
               const cropH = cropY1 - cropY0;
               if (cropW <= 1 || cropH <= 1) continue;
 
-              const patchCanvas = document.createElement('canvas');
-              patchCanvas.width = Math.round(cropW);
-              patchCanvas.height = Math.round(cropH);
-              const pCtx = patchCanvas.getContext('2d');
-              if (!pCtx) continue;
-
-              pCtx.imageSmoothingEnabled = true;
-              pCtx.imageSmoothingQuality = 'high';
-              pCtx.drawImage(screenCompCanvas, cropX0, cropY0, cropW, cropH, 0, 0, cropW, cropH);
-
-              const blurredPatchCanvas = document.createElement('canvas');
-              blurredPatchCanvas.width = Math.round(cropW);
-              blurredPatchCanvas.height = Math.round(cropH);
-              const bpCtx = blurredPatchCanvas.getContext('2d');
-              if (!bpCtx) continue;
-
-              bpCtx.imageSmoothingEnabled = true;
-              bpCtx.imageSmoothingQuality = 'high';
-              bpCtx.filter = `blur(${blurPx}px)`;
-              bpCtx.drawImage(patchCanvas, 0, 0);
-              bpCtx.filter = 'none';
+              const blurredPatchCanvas = createEdgeClampedBlurredPatch(
+                screenCompCanvas,
+                cropX0,
+                cropY0,
+                cropW,
+                cropH,
+                blurPx
+              );
 
               let bRadius = Math.min(bExactH / 2, (f.radius || 8) * effectiveScale);
               if (f.shape === 'pill' || f.shape === 'circle') {
@@ -1550,13 +1538,16 @@ export default function App() {
             }
           };
 
-          // A.1 Draw base image with optional background blur
+          // A.1 Draw base image with optional edge-clamped background blur
           if (settings.backgroundBlur && settings.backgroundBlur > 0) {
             const bgBlurPx = (settings.backgroundBlur * effectiveScale) / 2;
-            scCtx.save();
-            scCtx.filter = `blur(${bgBlurPx}px)`;
-            scCtx.drawImage(img, 0, 0, innerW, innerH);
-            scCtx.restore();
+            const blurredBgCanvas = createEdgeClampedBlurredCanvas(
+              img,
+              screenCompCanvas.width,
+              screenCompCanvas.height,
+              bgBlurPx
+            );
+            scCtx.drawImage(blurredBgCanvas, 0, 0, innerW, innerH);
           } else {
             scCtx.drawImage(img, 0, 0, innerW, innerH);
           }
