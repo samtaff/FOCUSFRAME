@@ -33,6 +33,7 @@ import {
   Smartphone,
   Plus,
   Minus,
+  Keyboard,
 } from 'lucide-react';
 
 const INITIAL_FOCUS_1: FocusRect = {
@@ -219,6 +220,7 @@ export default function App() {
   const [showHandles, setShowHandles] = useState<boolean>(true);
   const [guides, setGuides] = useState<GuideLine[]>([]);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState<boolean>(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [openSections, setOpenSections] = useState<Record<ControlSectionKey, boolean>>({
     source: false,
     container: false,
@@ -364,6 +366,7 @@ export default function App() {
   const stageContainerRef = useRef<HTMLDivElement>(null);
   const previewSectionRef = useRef<HTMLElement>(null);
   const controlsSectionRef = useRef<HTMLElement>(null);
+  const shortcutsMenuRef = useRef<HTMLDivElement>(null);
   const panelResizeStartRef = useRef<{
     mouseX: number;
     startPreviewW: number;
@@ -632,32 +635,54 @@ export default function App() {
     };
   }, [isPanning]);
 
-  // Alt + Wheel to zoom, and standard wheel to pan when zoomed
+  // Close shortcuts popover on outside click or Escape
+  useEffect(() => {
+    if (!isShortcutsOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (shortcutsMenuRef.current && !shortcutsMenuRef.current.contains(e.target as Node)) {
+        setIsShortcutsOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsShortcutsOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isShortcutsOpen]);
+
+  // Confine wheel events inside the central interactive surface (Alt/Ctrl + Wheel to zoom, Wheel to pan)
   useEffect(() => {
     const stageEl = stageContainerRef.current;
     if (!stageEl) return;
 
     const handleWheel = (e: WheelEvent) => {
-      if (e.altKey) {
-        e.preventDefault();
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.altKey || e.ctrlKey) {
         if (e.deltaY < 0) {
           setZoom((prev) => Math.min(5.0, Math.round((prev + (prev >= 2.0 ? 0.25 : 0.1)) * 100) / 100));
-        } else {
+        } else if (e.deltaY > 0) {
           setZoom((prev) => Math.max(0.5, Math.round((prev - (prev > 2.0 ? 0.25 : 0.1)) * 100) / 100));
         }
-      } else if (zoom > 1.0 || isHandToolActive || isSpacePressed) {
-        // Natural pan scrolling
-        e.preventDefault();
+      } else {
+        const multiplier = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
+        const dx = e.deltaX * multiplier;
+        const dy = e.deltaY * multiplier;
         setPan((prev) => ({
-          x: Math.round(prev.x - e.deltaX),
-          y: Math.round(prev.y - e.deltaY),
+          x: Math.round(prev.x - dx),
+          y: Math.round(prev.y - dy),
         }));
       }
     };
 
     stageEl.addEventListener('wheel', handleWheel, { passive: false });
     return () => stageEl.removeEventListener('wheel', handleWheel);
-  }, [zoom, isHandToolActive, isSpacePressed]);
+  }, []);
 
   const handleUpdateSettings = (newSettings: Partial<FrameSettings>) => {
     setSettings((prev) => ({ ...prev, ...newSettings }));
@@ -1989,64 +2014,161 @@ export default function App() {
           </a>
         </div>
 
-        {/* Workspace Layout Mode & Panel Width Controls */}
-        <div className="hidden md:flex items-center gap-2">
-          {(previewWidthPx !== null || controlsWidthPx !== null) && (
+        {/* Workspace Layout Mode, Panel Width Controls & Compact Shortcuts Menu */}
+        <div className="flex items-center gap-2">
+          {/* Compact Clickable Shortcuts Popover in Header */}
+          <div ref={shortcutsMenuRef} className="relative">
             <button
               type="button"
-              id="btn-reset-panel-widths"
-              onClick={handleResetPanelWidths}
-              title="Réinitialiser les largeurs personnalisées des panneaux"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-700 bg-white/75 hover:bg-white border border-black/[0.08] shadow-2xs transition-all cursor-pointer"
+              id="btn-shortcuts-popover"
+              onClick={() => setIsShortcutsOpen((prev) => !prev)}
+              aria-expanded={isShortcutsOpen}
+              aria-haspopup="true"
+              title="Afficher les raccourcis clavier et souris"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border shadow-2xs transition-all cursor-pointer ${
+                isShortcutsOpen
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'text-slate-700 bg-white/75 hover:bg-white border-black/[0.08]'
+              }`}
             >
-              <RotateCcw className="w-3 h-3" />
-              <span>Largeurs auto</span>
+              <Keyboard className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Raccourcis</span>
             </button>
-          )}
 
-          <div className="macos-segmented p-0.5 flex items-center gap-0.5" title="Mode d'affichage des panneaux">
-            <button
-              type="button"
-              id="btn-mode-standard"
-              onClick={() => setWorkspaceMode('standard')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
-                workspaceMode === 'standard'
-                  ? 'macos-segmented-item-active text-slate-900 font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-              title="Disposition standard côte à côte"
-            >
-              <Columns className="w-3 h-3" />
-              <span>Standard</span>
-            </button>
-            <button
-              type="button"
-              id="btn-mode-wide"
-              onClick={() => setWorkspaceMode('wide')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
-                workspaceMode === 'wide'
-                  ? 'macos-segmented-item-active text-slate-900 font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-              title="Mode Pleine largeur : utilise toute la largeur de l'écran"
-            >
-              <Maximize className="w-3 h-3" />
-              <span>Pleine largeur</span>
-            </button>
-            <button
-              type="button"
-              id="btn-mode-stacked"
-              onClick={() => setWorkspaceMode('stacked')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
-                workspaceMode === 'stacked'
-                  ? 'macos-segmented-item-active text-slate-900 font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-              title="Mode Empilé : prévisualisation au-dessus des paramètres (100% largeur libre)"
-            >
-              <Rows className="w-3 h-3" />
-              <span>Empilé</span>
-            </button>
+            {isShortcutsOpen && (
+              <div
+                role="dialog"
+                aria-label="Raccourcis clavier et navigation"
+                className="absolute right-0 mt-2 w-80 rounded-xl bg-white/95 backdrop-blur-2xl border border-black/10 shadow-2xl p-3.5 z-50 text-xs text-slate-700"
+              >
+                <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-black/[0.06]">
+                  <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Keyboard className="w-3.5 h-3.5 text-slate-600" />
+                    Raccourcis
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">Export PNG HD</span>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-500 mb-1.5">Objets</div>
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Déplacer (1px)</span>
+                        <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Flèches</kbd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Micro-précision (0.1px)</span>
+                        <span className="flex items-center gap-1">
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Alt</kbd>
+                          <span className="text-slate-400">+</span>
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Flèches</kbd>
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Supprimer la sélection</span>
+                        <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Suppr</kbd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Annuler / Rétablir</span>
+                        <span className="flex items-center gap-1">
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Ctrl+Z</kbd>
+                          <span className="text-slate-400">/</span>
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Ctrl+Shift+Z</kbd>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-black/[0.06]">
+                    <div className="text-[11px] font-semibold text-slate-500 mb-1.5">Canevas</div>
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Naviguer dans la zone</span>
+                        <span className="flex items-center gap-1">
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Molette</kbd>
+                          <span className="text-slate-400">/</span>
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Espace</kbd>
+                          <span className="text-slate-400">+ Clic</span>
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Outil Main</span>
+                        <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">H</kbd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Zoomer / Dézoomer</span>
+                        <span className="flex items-center gap-1">
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Alt</kbd>
+                          <span className="text-slate-400">+</span>
+                          <kbd className="px-1.5 py-0.5 bg-slate-100 border border-black/10 rounded font-mono text-[10px] text-slate-800">Molette</kbd>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="hidden md:flex items-center gap-2">
+            {(previewWidthPx !== null || controlsWidthPx !== null) && (
+              <button
+                type="button"
+                id="btn-reset-panel-widths"
+                onClick={handleResetPanelWidths}
+                title="Réinitialiser les largeurs personnalisées des panneaux"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-700 bg-white/75 hover:bg-white border border-black/[0.08] shadow-2xs transition-all cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Largeurs auto</span>
+              </button>
+            )}
+
+            <div className="macos-segmented p-0.5 flex items-center gap-0.5" title="Mode d'affichage des panneaux">
+              <button
+                type="button"
+                id="btn-mode-standard"
+                onClick={() => setWorkspaceMode('standard')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                  workspaceMode === 'standard'
+                    ? 'macos-segmented-item-active text-slate-900 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Disposition standard côte à côte"
+              >
+                <Columns className="w-3 h-3" />
+                <span>Standard</span>
+              </button>
+              <button
+                type="button"
+                id="btn-mode-wide"
+                onClick={() => setWorkspaceMode('wide')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                  workspaceMode === 'wide'
+                    ? 'macos-segmented-item-active text-slate-900 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Mode Pleine largeur : utilise toute la largeur de l'écran"
+              >
+                <Maximize className="w-3 h-3" />
+                <span>Pleine largeur</span>
+              </button>
+              <button
+                type="button"
+                id="btn-mode-stacked"
+                onClick={() => setWorkspaceMode('stacked')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                  workspaceMode === 'stacked'
+                    ? 'macos-segmented-item-active text-slate-900 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Mode Empilé : prévisualisation au-dessus des paramètres (100% largeur libre)"
+              >
+                <Rows className="w-3 h-3" />
+                <span>Empilé</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -2097,14 +2219,14 @@ export default function App() {
 
       {/* Main Workspace Layout */}
       <main
-        className={`relative z-10 flex-1 w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col ${
+        className={`relative z-10 flex-1 w-full mx-auto p-3 sm:p-4 lg:p-5 flex flex-col ${
           workspaceMode === 'wide' || previewWidthPx !== null || controlsWidthPx !== null
             ? 'max-w-none overflow-x-auto'
-            : 'max-w-[1700px]'
+            : 'max-w-[1760px]'
         } ${
           workspaceMode === 'stacked'
             ? 'gap-8 items-center'
-            : 'lg:flex-row lg:items-start gap-6 lg:gap-0'
+            : 'lg:flex-row lg:items-start gap-5 lg:gap-0'
         }`}
       >
         {/* CENTER STAGE: Canvas Preview Workspace (macOS Window Panel) */}
@@ -2116,14 +2238,14 @@ export default function App() {
               ? ({ '--preview-w': `${previewWidthPx}px` } as React.CSSProperties)
               : undefined
           }
-          className={`flex flex-col items-center justify-between macos-window p-6 sm:p-8 lg:p-10 relative min-h-[720px] xl:min-h-[820px] overflow-visible ${
+          className={`flex flex-col items-center justify-between macos-window p-3.5 sm:p-4 lg:p-5 relative min-h-[760px] xl:min-h-[calc(100vh-5.5rem)] overflow-visible ${
             workspaceMode === 'stacked'
               ? previewWidthPx !== null
                 ? 'w-full lg:w-[var(--preview-w)] shrink-0'
                 : 'w-full'
               : previewWidthPx !== null
               ? 'w-full lg:w-[var(--preview-w)] lg:shrink-0'
-              : 'w-full lg:flex-[7_1_0%] lg:min-w-0'
+              : 'w-full lg:flex-[8_1_0%] lg:min-w-0'
           }`}
         >
           {/* Left Edge Resize Handle */}
@@ -2158,7 +2280,7 @@ export default function App() {
             />
           </div>
           {/* Top Stage Header with Controls */}
-          <div className="w-full flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-black/[0.06] text-xs">
+          <div className="w-full flex flex-wrap items-center justify-between gap-3 mb-2.5 pb-2.5 border-b border-black/[0.06] text-xs">
             <div className="flex items-center gap-2 font-medium text-slate-800">
               <span className="font-semibold tracking-tight uppercase">Scène de Prévisualisation</span>
               <span className="text-[10px] px-2 py-0.5 bg-black/[0.04] border border-black/10 text-slate-600 rounded-md font-mono font-medium shadow-2xs">
@@ -2353,12 +2475,12 @@ export default function App() {
             </div>
           </div>
 
-          {/* Interactive Canvas Background with Grid Dots and Infinite Drag Pan Viewport */}
+          {/* Interactive Canvas Background with Grid Dots and Confined Pan/Zoom Viewport */}
           <div
             ref={stageContainerRef}
             id="canvas-pan-surface"
             onPointerDown={handleStagePointerDown}
-            className={`w-full flex-1 flex flex-col items-center justify-center py-8 relative overflow-hidden select-none min-h-[580px] xl:min-h-[680px] touch-none ${
+            className={`w-full flex-1 flex flex-col items-stretch justify-center py-0 relative overflow-hidden select-none min-h-[640px] xl:min-h-[720px] touch-none overscroll-contain ${
               isSpacePressed || isHandToolActive
                 ? isPanning
                   ? 'cursor-grabbing'
@@ -2371,13 +2493,7 @@ export default function App() {
             }`}
           >
             {/* Container for the plan de travail (macOS Frosted Tile) */}
-            <div
-              className={`relative z-10 w-full flex flex-col items-center justify-center p-8 sm:p-10 lg:p-12 macos-card bg-canvas-dots min-h-[540px] xl:min-h-[620px] ${
-                zoom > 1.0 || previewWidthPx !== null || workspaceMode !== 'standard'
-                  ? 'max-w-none'
-                  : 'max-w-[480px] xl:max-w-[540px]'
-              }`}
-            >
+            <div className="relative z-10 w-full flex-1 flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8 macos-card bg-canvas-dots max-w-none min-h-full">
               <PreviewCanvas
                 settings={settings}
                 imageSrc={currentImageSrc}
@@ -2423,7 +2539,7 @@ export default function App() {
             return (
               <div
                 id="preview-metrics-bar"
-                className="w-full mt-3 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-slate-400"
+                className="w-full mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-slate-400"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
                 <span>
@@ -2451,21 +2567,6 @@ export default function App() {
               </div>
             );
           })()}
-
-          {/* Canvas Bottom Tips */}
-          <div className="w-full mt-4 pt-3 border-t border-black/[0.06] text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-slate-600 font-medium flex-wrap">
-              <Focus className="w-3.5 h-3.5 text-slate-700" />
-              <span>
-                Objets : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Flèches</kbd> pour déplacer (1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Alt + Flèches</kbd> pour micro-précision (0.1px) • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Suppr</kbd> pour supprimer • <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Ctrl+Z</kbd> / <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Ctrl+Shift+Z</kbd> Annuler/Rétablir.
-              </span>
-              <span className="text-slate-400">|</span>
-              <span>
-                Canevas : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Espace</kbd> + Clic ou Outil Main. Zoom : <kbd className="px-1.5 py-0.5 bg-black/[0.06] border border-black/10 rounded font-mono text-[10px] text-slate-700">Alt</kbd> + Molette.
-              </span>
-            </span>
-            <span className="font-mono text-[11px] text-slate-400 shrink-0">Export PNG HD</span>
-          </div>
         </section>
 
         {/* Central Interactive Splitter between Preview & Controls */}
