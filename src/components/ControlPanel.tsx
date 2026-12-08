@@ -1205,51 +1205,76 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                           </div>
                         </div>
 
-                        {/* Superposition avec la zone focus */}
+                        {/* Superposition avec le focus et l'opacité d'arrière-plan */}
                         <div className="pt-1.5 space-y-1">
                           <div className="flex justify-between items-center text-[12px] text-slate-600">
-                            <span className="font-medium">Position vs Focus :</span>
-                            <span className="font-semibold text-sky-700">
-                              {focus.blurLayerOrder === 'below' ? 'Inactif dans le focus' : 'Actif dans le focus'}
+                            <span className="font-medium">Position du calque :</span>
+                            <span className="font-semibold text-sky-700 text-[11px]">
+                              {focus.blurLayerOrder === 'below'
+                                ? 'Sous le focus & opacité'
+                                : focus.blurLayerOrder === 'below_dimming'
+                                ? "Sous l'opacité"
+                                : 'Au-dessus de tout'}
                             </span>
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5">
+                          <div className="grid grid-cols-3 gap-1">
                             <button
                               type="button"
                               id="blur-layer-above"
                               onClick={() => updateActiveFocus({ blurLayerOrder: 'above' })}
-                              className={`py-1.5 px-2 rounded-md border text-left transition-all cursor-pointer ${
-                                focus.blurLayerOrder !== 'below'
+                              className={`py-1.5 px-1.5 rounded-md border text-left transition-all cursor-pointer ${
+                                !focus.blurLayerOrder || focus.blurLayerOrder === 'above'
                                   ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
                                   : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
                               }`}
                             >
-                              <div className="text-[10.5px] font-semibold">Au-dessus du focus</div>
+                              <div className="text-[10.5px] font-semibold leading-tight">Au-dessus</div>
                               <div
-                                className={`text-[9px] ${
-                                  focus.blurLayerOrder !== 'below' ? 'text-sky-100' : 'text-slate-500'
+                                className={`text-[9px] leading-tight mt-0.5 ${
+                                  !focus.blurLayerOrder || focus.blurLayerOrder === 'above'
+                                    ? 'text-sky-100'
+                                    : 'text-slate-500'
                                 }`}
                               >
-                                Flou effectif dans le focus
+                                Focus & opacité inclus
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              id="blur-layer-below-dimming"
+                              onClick={() => updateActiveFocus({ blurLayerOrder: 'below_dimming' })}
+                              className={`py-1.5 px-1.5 rounded-md border text-left transition-all cursor-pointer ${
+                                focus.blurLayerOrder === 'below_dimming'
+                                  ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                                  : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                              }`}
+                            >
+                              <div className="text-[10.5px] font-semibold leading-tight">Sous l'opacité</div>
+                              <div
+                                className={`text-[9px] leading-tight mt-0.5 ${
+                                  focus.blurLayerOrder === 'below_dimming' ? 'text-sky-100' : 'text-slate-500'
+                                }`}
+                              >
+                                Sous le voile de fond
                               </div>
                             </button>
                             <button
                               type="button"
                               id="blur-layer-below"
                               onClick={() => updateActiveFocus({ blurLayerOrder: 'below' })}
-                              className={`py-1.5 px-2 rounded-md border text-left transition-all cursor-pointer ${
+                              className={`py-1.5 px-1.5 rounded-md border text-left transition-all cursor-pointer ${
                                 focus.blurLayerOrder === 'below'
                                   ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
                                   : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
                               }`}
                             >
-                              <div className="text-[10.5px] font-semibold">En dessous du focus</div>
+                              <div className="text-[10.5px] font-semibold leading-tight">Sous le focus</div>
                               <div
-                                className={`text-[9px] ${
+                                className={`text-[9px] leading-tight mt-0.5 ${
                                   focus.blurLayerOrder === 'below' ? 'text-sky-100' : 'text-slate-500'
                                 }`}
                               >
-                                Focus reste net par-dessus
+                                Focus net & sous voile
                               </div>
                             </button>
                           </div>
@@ -1295,108 +1320,322 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Shape Selector for Focus Zone */}
-                  <div className="space-y-1.5 macos-card-white p-2.5">
-                    <div className="flex justify-between items-center text-[11px] text-slate-600">
-                      <span className="font-semibold">Forme de la zone focus</span>
-                      <span className="text-blue-600 font-mono font-semibold text-[10.5px]">
-                        {focus.shape === 'circle'
-                          ? 'Rond (60×60px)'
-                          : focus.width > focus.height
-                          ? 'Pilule horizontale (42px)'
-                          : 'Pilule verticale (35px)'}
-                      </span>
+                  {/* Shape & Corner Angles Selector */}
+                  {focus.mode === 'blur' ? (
+                    <div className="space-y-3 macos-card-white p-2.5">
+                      <div className="flex justify-between items-center text-[11px] text-slate-600">
+                        <span className="font-semibold">Forme & Angles du flou</span>
+                        <span className="text-sky-600 font-mono font-semibold text-[10.5px]">
+                          {focus.shape === 'circle'
+                            ? 'Rond (50%)'
+                            : focus.shape === 'pill'
+                            ? 'Pilule (Max)'
+                            : focus.shape === 'rectangle' || (focus.radius ?? 8) === 0
+                            ? 'Rectangle (0px)'
+                            : `Arrondi (${focus.radius ?? 8}px)`}
+                        </span>
+                      </div>
+
+                      {/* 4 Shape options for Blur Zone */}
+                      <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                        {/* Rectangle (angles droits 0px) */}
+                        <button
+                          type="button"
+                          id="blur-shape-btn-rectangle"
+                          onClick={() => {
+                            onUpdateFocus({
+                              shape: 'rectangle',
+                              radius: 0,
+                            });
+                          }}
+                          className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
+                            focus.shape === 'rectangle'
+                              ? 'bg-sky-600 text-white border-sky-600 font-semibold shadow-xs'
+                              : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                          }`}
+                        >
+                          <Square className="w-4 h-4" />
+                          <span className="leading-tight">Rectangle</span>
+                        </button>
+
+                        {/* Arrondi (coins arrondis réglables) */}
+                        <button
+                          type="button"
+                          id="blur-shape-btn-rounded"
+                          onClick={() => {
+                            const nextRadius =
+                              focus.radius && focus.radius > 0 && focus.radius < 999
+                                ? focus.radius
+                                : 8;
+                            onUpdateFocus({
+                              shape: 'rounded',
+                              radius: nextRadius,
+                            });
+                          }}
+                          className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
+                            focus.shape === 'rounded' || !focus.shape
+                              ? 'bg-sky-600 text-white border-sky-600 font-semibold shadow-xs'
+                              : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                          }`}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="4" y="4" width="16" height="16" rx="4" />
+                          </svg>
+                          <span className="leading-tight">Arrondi</span>
+                        </button>
+
+                        {/* Pilule (bords semi-circulaires) */}
+                        <button
+                          type="button"
+                          id="blur-shape-btn-pill"
+                          onClick={() => {
+                            onUpdateFocus({
+                              shape: 'pill',
+                              radius: 999,
+                            });
+                          }}
+                          className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
+                            focus.shape === 'pill'
+                              ? 'bg-sky-600 text-white border-sky-600 font-semibold shadow-xs'
+                              : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                          }`}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="3" y="8" width="18" height="8" rx="4" />
+                          </svg>
+                          <span className="leading-tight">Pilule</span>
+                        </button>
+
+                        {/* Rond / Cercle */}
+                        <button
+                          type="button"
+                          id="blur-shape-btn-circle"
+                          onClick={() => {
+                            const targetSizePx = Math.max(
+                              24,
+                              Math.min(
+                                Math.min(screenW, screenH),
+                                Math.round(Math.min(focusWPx, focusHPx)) || 60
+                              )
+                            );
+                            const circleSizeWPct = (targetSizePx / screenW) * 100;
+                            const circleSizeHPct = (targetSizePx / screenH) * 100;
+                            const currentCenterX = focus.x + focus.width / 2;
+                            const currentCenterY = focus.y + focus.height / 2;
+                            onUpdateFocus({
+                              shape: 'circle',
+                              width: Math.round(circleSizeWPct * 10) / 10,
+                              height: Math.round(circleSizeHPct * 10) / 10,
+                              x: Math.round((currentCenterX - circleSizeWPct / 2) * 10) / 10,
+                              y: Math.round((currentCenterY - circleSizeHPct / 2) * 10) / 10,
+                            });
+                          }}
+                          className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
+                            focus.shape === 'circle'
+                              ? 'bg-sky-600 text-white border-sky-600 font-semibold shadow-xs'
+                              : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                          }`}
+                        >
+                          <Circle className="w-4 h-4" />
+                          <span className="leading-tight">Rond</span>
+                        </button>
+                      </div>
+
+                      {/* Corner Angles (Arrondi des angles) */}
+                      <div className="pt-2 border-t border-slate-200/70 space-y-1.5">
+                        <div className="flex justify-between items-center text-xs">
+                          <span className="text-slate-700 font-medium">Arrondi des angles</span>
+                          <span className="text-sky-600 font-mono tabular-nums font-semibold text-[11px]">
+                            {focus.shape === 'circle'
+                              ? '50% (Rond)'
+                              : focus.shape === 'pill'
+                              ? 'Max (Pilule)'
+                              : `${focus.shape === 'rectangle' ? 0 : (focus.radius ?? 8)}px`}
+                          </span>
+                        </div>
+
+                        <input
+                          id="slider-blur-radius"
+                          type="range"
+                          min="0"
+                          max="40"
+                          step="1"
+                          value={
+                            focus.shape === 'rectangle'
+                              ? 0
+                              : focus.shape === 'pill' || focus.shape === 'circle'
+                              ? 40
+                              : Math.min(40, focus.radius ?? 8)
+                          }
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            onUpdateFocus({
+                              shape: val === 0 ? 'rectangle' : 'rounded',
+                              radius: val,
+                            });
+                          }}
+                          className="macos-slider accent-sky-600"
+                        />
+
+                        <div className="flex gap-1 pt-0.5">
+                          {[
+                            { label: '0px', shape: 'rectangle' as const, val: 0 },
+                            { label: '4px', shape: 'rounded' as const, val: 4 },
+                            { label: '8px', shape: 'rounded' as const, val: 8 },
+                            { label: '16px', shape: 'rounded' as const, val: 16 },
+                            { label: '24px', shape: 'rounded' as const, val: 24 },
+                            { label: 'Pilule', shape: 'pill' as const, val: 999 },
+                          ].map((rPreset) => {
+                            const isActive =
+                              rPreset.shape === 'pill'
+                                ? focus.shape === 'pill'
+                                : rPreset.shape === 'rectangle'
+                                ? focus.shape === 'rectangle' || (focus.shape !== 'circle' && focus.shape !== 'pill' && (focus.radius ?? 8) === 0)
+                                : focus.shape === 'rounded' && (focus.radius ?? 8) === rPreset.val;
+                            return (
+                              <button
+                                key={rPreset.label}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateFocus({
+                                    shape: rPreset.shape,
+                                    radius: rPreset.val,
+                                  })
+                                }
+                                className={`text-[10px] px-1.5 py-0.5 rounded-md border transition-all cursor-pointer flex-1 text-center ${
+                                  isActive
+                                    ? 'bg-sky-600 text-white border-sky-600 font-semibold shadow-2xs'
+                                    : 'bg-white/70 text-slate-600 border-slate-200/80 hover:bg-white'
+                                }`}
+                              >
+                                {rPreset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
+                  ) : (
+                    <div className="space-y-1.5 macos-card-white p-2.5">
+                      <div className="flex justify-between items-center text-[11px] text-slate-600">
+                        <span className="font-semibold">Forme de la zone focus</span>
+                        <span className="text-blue-600 font-mono font-semibold text-[10.5px]">
+                          {focus.shape === 'circle'
+                            ? 'Rond (60×60px)'
+                            : focus.width > focus.height
+                            ? 'Pilule horizontale (42px)'
+                            : 'Pilule verticale (35px)'}
+                        </span>
+                      </div>
 
-                    <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                      {/* Pilule Verticale */}
-                      <button
-                        type="button"
-                        id="shape-btn-pill-v"
-                        onClick={() => {
-                          const pillWidthPct = (35 / screenW) * 100;
-                          const pillHeightPct = (128 / screenH) * 100;
-                          const pillXPct = ((screenW - 35) / 2 / screenW) * 100;
-                          const pillYPct = ((screenH - 128) / 2 / screenH) * 100;
-                          onUpdateFocus({
-                            shape: 'pill',
-                            radius: 999,
-                            width: Math.round(pillWidthPct * 10) / 10,
-                            height: Math.round(pillHeightPct * 10) / 10,
-                            x: Math.round(pillXPct * 10) / 10,
-                            y: Math.round(pillYPct * 10) / 10,
-                            margin: 5,
-                          });
-                        }}
-                        className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
-                          (focus.shape === 'pill' || !focus.shape) && focus.height >= focus.width
-                            ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
-                            : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
-                        }`}
-                      >
-                        <RectangleVertical className="w-4 h-4" />
-                        <span className="leading-tight">Pilule V (35×128)</span>
-                      </button>
+                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                        {/* Pilule Verticale */}
+                        <button
+                          type="button"
+                          id="shape-btn-pill-v"
+                          onClick={() => {
+                            const pillWidthPct = (35 / screenW) * 100;
+                            const pillHeightPct = (128 / screenH) * 100;
+                            const pillXPct = ((screenW - 35) / 2 / screenW) * 100;
+                            const pillYPct = ((screenH - 128) / 2 / screenH) * 100;
+                            onUpdateFocus({
+                              shape: 'pill',
+                              radius: 999,
+                              width: Math.round(pillWidthPct * 10) / 10,
+                              height: Math.round(pillHeightPct * 10) / 10,
+                              x: Math.round(pillXPct * 10) / 10,
+                              y: Math.round(pillYPct * 10) / 10,
+                              margin: 5,
+                            });
+                          }}
+                          className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
+                            (focus.shape === 'pill' || !focus.shape) && focus.height >= focus.width
+                              ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                              : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                          }`}
+                        >
+                          <RectangleVertical className="w-4 h-4" />
+                          <span className="leading-tight">Pilule V (35×128)</span>
+                        </button>
 
-                      {/* Pilule Horizontale */}
-                      <button
-                        type="button"
-                        id="shape-btn-pill-h"
-                        onClick={() => {
-                          const pillHeightPct = (42 / screenH) * 100;
-                          const pillWidthPct = ((screenW + 10) / screenW) * 100;
-                          const pillXPct = (-5 / screenW) * 100;
-                          onUpdateFocus({
-                            shape: 'pill',
-                            radius: 999,
-                            width: Math.round(pillWidthPct * 10) / 10,
-                            height: Math.round(pillHeightPct * 10) / 10,
-                            x: Math.round(pillXPct * 10) / 10,
-                            y: 35,
-                            margin: 0,
-                          });
-                        }}
-                        className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
-                          (focus.shape === 'pill' || !focus.shape) && focus.width > focus.height
-                            ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
-                            : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
-                        }`}
-                      >
-                        <RectangleHorizontal className="w-4 h-4" />
-                        <span className="leading-tight">Pilule H (42px)</span>
-                      </button>
+                        {/* Pilule Horizontale */}
+                        <button
+                          type="button"
+                          id="shape-btn-pill-h"
+                          onClick={() => {
+                            const pillHeightPct = (42 / screenH) * 100;
+                            const pillWidthPct = ((screenW + 10) / screenW) * 100;
+                            const pillXPct = (-5 / screenW) * 100;
+                            onUpdateFocus({
+                              shape: 'pill',
+                              radius: 999,
+                              width: Math.round(pillWidthPct * 10) / 10,
+                              height: Math.round(pillHeightPct * 10) / 10,
+                              x: Math.round(pillXPct * 10) / 10,
+                              y: 35,
+                              margin: 0,
+                            });
+                          }}
+                          className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
+                            (focus.shape === 'pill' || !focus.shape) && focus.width > focus.height
+                              ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                              : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                          }`}
+                        >
+                          <RectangleHorizontal className="w-4 h-4" />
+                          <span className="leading-tight">Pilule H (42px)</span>
+                        </button>
 
-                      {/* Rond / Cercle (60px x 60px) */}
-                      <button
-                        type="button"
-                        id="shape-btn-circle"
-                        onClick={() => {
-                          const circleSizeWPct = (60 / screenW) * 100;
-                          const circleSizeHPct = (60 / screenH) * 100;
-                          const currentCenterX = focus.x + focus.width / 2;
-                          const currentCenterY = focus.y + focus.height / 2;
-                          const newX = currentCenterX - circleSizeWPct / 2;
-                          const newY = currentCenterY - circleSizeHPct / 2;
-                          onUpdateFocus({
-                            shape: 'circle',
-                            width: Math.round(circleSizeWPct * 10) / 10,
-                            height: Math.round(circleSizeHPct * 10) / 10,
-                            x: Math.round(newX * 10) / 10,
-                            y: Math.round(newY * 10) / 10,
-                            margin: 0,
-                          });
-                        }}
-                        className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
-                          focus.shape === 'circle'
-                            ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
-                            : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
-                        }`}
-                      >
-                        <Circle className="w-4 h-4" />
-                        <span className="leading-tight">Rond (60px)</span>
-                      </button>
+                        {/* Rond / Cercle (60px x 60px) */}
+                        <button
+                          type="button"
+                          id="shape-btn-circle"
+                          onClick={() => {
+                            const circleSizeWPct = (60 / screenW) * 100;
+                            const circleSizeHPct = (60 / screenH) * 100;
+                            const currentCenterX = focus.x + focus.width / 2;
+                            const currentCenterY = focus.y + focus.height / 2;
+                            const newX = currentCenterX - circleSizeWPct / 2;
+                            const newY = currentCenterY - circleSizeHPct / 2;
+                            onUpdateFocus({
+                              shape: 'circle',
+                              width: Math.round(circleSizeWPct * 10) / 10,
+                              height: Math.round(circleSizeHPct * 10) / 10,
+                              x: Math.round(newX * 10) / 10,
+                              y: Math.round(newY * 10) / 10,
+                              margin: 0,
+                            });
+                          }}
+                          className={`py-2 px-1 rounded-lg border text-[11px] cursor-pointer transition-all flex flex-col items-center justify-center gap-1 text-center ${
+                            focus.shape === 'circle'
+                              ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                              : 'bg-white/70 text-slate-700 border-slate-200/80 hover:bg-white'
+                          }`}
+                        >
+                          <Circle className="w-4 h-4" />
+                          <span className="leading-tight">Rond (60px)</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Magnétisme & Repères de centrage switch */}
                   <div className="flex items-center justify-between macos-card-white p-2.5">

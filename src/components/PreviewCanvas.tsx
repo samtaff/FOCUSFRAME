@@ -649,8 +649,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const hasAnyBlurBelowFocus = allFocuses.some(
     (f) => f.enabled && f.mode === 'blur' && f.blurLayerOrder === 'below'
   );
+  const hasAnyBlurBelowDimming = allFocuses.some(
+    (f) => f.enabled && f.mode === 'blur' && f.blurLayerOrder === 'below_dimming'
+  );
   const hasAnyBlurAboveFocus = allFocuses.some(
-    (f) => f.enabled && f.mode === 'blur' && f.blurLayerOrder !== 'below'
+    (f) =>
+      f.enabled &&
+      f.mode === 'blur' &&
+      f.blurLayerOrder !== 'below' &&
+      f.blurLayerOrder !== 'below_dimming'
   );
 
   const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
@@ -711,7 +718,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     } else if (f.shape === 'rectangle') {
       fRadius = 0;
     } else {
-      fRadius = Math.min(f.radius, fExactW / 2, fExactH / 2);
+      fRadius = Math.min((f.radius ?? 8) * effectiveZoom, fExactW / 2, fExactH / 2);
     }
 
     const blurAmountPx = (f.blurAmount ?? 10) * effectiveZoom;
@@ -730,7 +737,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     return (
       <div
         key={`selective-blur-${f.id || idx}-${zClass}`}
-        id={includeTint || layerKey === 'above' ? `blur-overlay-zone-${idx}` : undefined}
+        id={includeTint || f.blurLayerOrder !== 'below' ? `blur-overlay-zone-${idx}` : undefined}
         className={`absolute pointer-events-none overflow-hidden ${zClass} select-none`}
         style={{
           left: `${fExactX}px`,
@@ -760,43 +767,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           />
         )}
       </div>
-    );
-  };
-
-  const renderBlurTintOverlay = (f: FocusRect, idx: number, zClass: string) => {
-    if (f.blurStyle !== 'dark' && f.blurStyle !== 'frost') return null;
-    const fExactX = (f.x / 100) * curScreenW;
-    const fExactY = (f.y / 100) * curScreenH;
-    const fExactW = (f.width / 100) * curScreenW;
-    const fExactH = (f.height / 100) * curScreenH;
-
-    let fRadius = 0;
-    if (f.shape === 'pill' || f.shape === 'circle') {
-      fRadius = Math.min(fExactW, fExactH) / 2;
-    } else if (f.shape === 'rectangle') {
-      fRadius = 0;
-    } else {
-      fRadius = Math.min(f.radius, fExactW / 2, fExactH / 2);
-    }
-
-    const isCircle = f.shape === 'circle';
-    const zoneOpacity = f.blurOpacity ?? 1.0;
-
-    return (
-      <div
-        key={`selective-blur-tint-${f.id || idx}`}
-        className={`absolute pointer-events-none ${zClass} select-none`}
-        style={{
-          left: `${fExactX}px`,
-          top: `${fExactY}px`,
-          width: `${Math.max(1, fExactW)}px`,
-          height: `${Math.max(1, fExactH)}px`,
-          borderRadius: isCircle ? '50%' : `${fRadius}px`,
-          opacity: zoneOpacity,
-          backgroundColor:
-            f.blurStyle === 'dark' ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.30)',
-        }}
-      />
     );
   };
 
@@ -1008,11 +978,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </>
                 )}
 
-                {/* Layer 1.8: Selective Local Blur Zones ABOVE Focus (blurred image placed beneath dimming veil so Focus cutout stays bright and dimmed areas stay uniformly dimmed) */}
-                {hasAnyBlurAboveFocus &&
+                {/* Layer 1.7: Selective Local Blur Zones BELOW Background Dimming Veil (active inside Focus, dimmed outside Focus) */}
+                {hasAnyBlurBelowDimming &&
                   allFocuses.map((f, idx) => {
-                    if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder === 'below') return null;
-                    return renderBlurOverlay(f, idx, 'z-[9]', false);
+                    if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder !== 'below_dimming') return null;
+                    return renderBlurOverlay(f, idx, 'z-[9]', true);
                   })}
 
                 {/* Layer 2: Vector Dimming Overlay with Cutout Shapes (Evenodd rule, crisp at all zoom levels) */}
@@ -1031,11 +1001,18 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </svg>
                 )}
 
-                {/* Layer 2.5: Tint overlays (dark/frost) for Selective Local Blur Zones ABOVE Focus */}
+                {/* Layer 2.5: Selective Local Blur Zones ABOVE Focus & Dimming Veil */}
                 {hasAnyBlurAboveFocus &&
                   allFocuses.map((f, idx) => {
-                    if (!f.enabled || f.mode !== 'blur' || f.blurLayerOrder === 'below') return null;
-                    return renderBlurTintOverlay(f, idx, 'z-[15]');
+                    if (
+                      !f.enabled ||
+                      f.mode !== 'blur' ||
+                      f.blurLayerOrder === 'below' ||
+                      f.blurLayerOrder === 'below_dimming'
+                    ) {
+                      return null;
+                    }
+                    return renderBlurOverlay(f, idx, 'z-[12]', true);
                   })}
               </div>
 
@@ -1187,7 +1164,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                           ? '50%'
                           : f.shape === 'rectangle'
                           ? '0px'
-                          : `${f.radius * effectiveZoom}px`,
+                          : `${(f.radius ?? 8) * effectiveZoom}px`,
                       backgroundColor: showHoverFeedback ? hoverBg : 'transparent',
                       border:
                         !f.showBorder && !isExporting

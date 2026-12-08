@@ -10,7 +10,7 @@ export type ZoneMode = 'focus' | 'blur';
 
 export type BlurStyle = 'gaussian' | 'frost' | 'dark';
 
-export type BlurLayerOrder = 'above' | 'below';
+export type BlurLayerOrder = 'above' | 'below' | 'below_dimming';
 
 export interface CustomShadowSettings {
   enabled: boolean;
@@ -29,7 +29,7 @@ export interface FocusRect {
   blurAmount?: number; // in px, default: 10 (range 2 - 30)
   blurOpacity?: number; // 0.05 to 1.0 (5% to 100%, default: 1.0)
   blurStyle?: BlurStyle; // 'gaussian' | 'frost' | 'dark'
-  blurLayerOrder?: BlurLayerOrder; // 'above' (active inside focus) | 'below' (focus stays sharp on top)
+  blurLayerOrder?: BlurLayerOrder; // 'above' | 'below_dimming' | 'below'
   shape?: FocusShape; // 'rounded' | 'pill' | 'circle' | 'rectangle'
   x: number; // percentage (supports negative and > 100 for overflow)
   y: number; // percentage

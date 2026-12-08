@@ -1494,7 +1494,10 @@ export default function App() {
           const focusCutoutZones = allFocuses.filter((f) => f.enabled && f.mode !== 'blur');
           const blurZones = allFocuses.filter((f) => f.enabled && f.mode === 'blur');
           const belowBlurZones = blurZones.filter((f) => f.blurLayerOrder === 'below');
-          const aboveBlurZones = blurZones.filter((f) => f.blurLayerOrder !== 'below');
+          const belowDimmingBlurZones = blurZones.filter((f) => f.blurLayerOrder === 'below_dimming');
+          const aboveBlurZones = blurZones.filter(
+            (f) => f.blurLayerOrder !== 'below' && f.blurLayerOrder !== 'below_dimming'
+          );
 
           const drawBlurZones = (zonesToDraw: FocusRect[]) => {
             for (const f of zonesToDraw) {
@@ -1525,7 +1528,7 @@ export default function App() {
                 blurPx
               );
 
-              let bRadius = Math.min(bExactH / 2, (f.radius || 8) * effectiveScale);
+              let bRadius = Math.min(bExactW / 2, bExactH / 2, (f.radius ?? 8) * effectiveScale);
               if (f.shape === 'pill' || f.shape === 'circle') {
                 bRadius = Math.min(bExactW, bExactH) / 2;
               } else if (f.shape === 'rectangle') {
@@ -1620,6 +1623,11 @@ export default function App() {
             scCtx.clip();
             scCtx.drawImage(img, 0, 0, innerW, innerH);
             scCtx.restore();
+          }
+
+          // A.4 Draw Blur Zones positioned BELOW Background Dimming Veil (active inside focus, dimmed outside)
+          if (belowDimmingBlurZones.length > 0) {
+            drawBlurZones(belowDimmingBlurZones);
           }
 
           // B. Draw Dimming Veil: cut out ONLY active FOCUS (non-blur) zones so focus zones stay 100% bright
